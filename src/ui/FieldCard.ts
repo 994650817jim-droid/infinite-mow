@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { FONT, HEADING_FONT, IS_DESKTOP } from '../config';
+import { isEnglish, translate } from '../i18n/language';
 
 /** 战场浮卡样板。标题用游戏宋体，数值与按钮用正文体；边线只用于分组。 */
 export const fieldStyle = { ink: 0x191714, brown: 0x29231d, brass: 0x98784d,
@@ -24,12 +25,16 @@ export function fieldButton(scene: Phaser.Scene, root: Phaser.GameObjects.Contai
   caption: string, available: boolean, press: () => void, touchHeight = h, labelOffsetY = 0) {
   const plate = scene.add.graphics();
   const label = fieldLabel(scene,x,y,caption,IS_DESKTOP ? 16 : 18,available ? fieldStyle.ivory : fieldStyle.muted,true).setOrigin(.5);
+  if (isEnglish() && label.width > w - 6 && translate(caption).includes(' ')) {
+    label.setText(translate(caption).replace(/ (?=\S+$)/, '\n')).setAlign('center');
+  }
+  if (label.width > w - 6) label.setScale((w - 6) / label.width);
   const hit = scene.add.zone(x,y,w,touchHeight).setScrollFactor(0).setInteractive({useHandCursor:available});
   const paint = (state:'idle'|'over'|'down') => {
     plate.clear().fillStyle(available ? ({idle:0x634737,over:0x795942,down:0x503c30})[state] : 0x35312b)
       .fillRoundedRect(x-w/2,y-h/2+3,w,h-6,3);
     plate.lineStyle(1,fieldStyle.brass,available ? .9 : .38).lineBetween(x-w/2+4,y+h/2-4,x+w/2-4,y+h/2-4);
-    label.y=y+labelOffsetY+(state==='down'?1:0);
+    label.y=Math.min(y+labelOffsetY, y+h/2-5-label.displayHeight/2)+(state==='down'?1:0);
   };
   paint('idle');
   let armed=false;

@@ -1,4 +1,4 @@
-import {chapterRoster,chapterCaption} from '../ui/ChapterRoster';
+import {chapterRoster,chapterCaption,chapterOpponent} from '../ui/ChapterRoster';
 import {isEnglish} from '../i18n/language';
 import { sortieBlocked } from '../ui/SortieGuard';
 import {playMenuMusic,menuMusic} from '../systems/Music';
@@ -46,7 +46,7 @@ export class NanzhengChapterScene extends Phaser.Scene {
    this.text(x+17,y+14,'0'+d.stage+'  /  '+d.tag,12,'#b2956d');
    const art=this.add.image(desk?x+cw-76:x+cw-73,desk?y+105:y+76,nzBossTexture(d.id),0).setDisplaySize(desk?142:126,desk?142:126).setAlpha(open?1:.3);
    chapterCaption(this.text(x+17,desk?y+145:y+47,d.name,desk?26:27,open?'#f0dfbb':'#9c9281'),desk?cw-34:cw-153,desk?35:39);
-   chapterCaption(this.text(x+18,desk?y+182:y+88,open?d.boss+' · '+d.feature:stageDone(d.stage)?d.boss+' · 已平定':'战报未至 · 待前关告捷',desk?13:15,'#baad94'),desk?cw-34:cw-153,desk?40:54);
+   chapterCaption(this.text(x+18,desk?y+182:y+88,open?chapterOpponent(d.boss,d.feature):stageDone(d.stage)?d.boss+' · 已平定':'战报未至 · 待前关告捷',desk?13:15,'#baad94'),desk?cw-34:cw-153,desk?40:54);
    const status=this.text(x+cw-16,y+ch-22,'',13).setOrigin(1,.5);
    this.text(x+17,y+ch-22,'11-'+d.stage,13,'#9a8666').setOrigin(0,.5);
    bg.on('pointerover',()=>{if(open)bg.setFillStyle(0x3a2e23);}).on('pointerout',()=>this.refresh()).on('pointerdown',()=>{if(open){this.selected=d.stage;this.refresh();}});

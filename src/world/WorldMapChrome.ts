@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { isEnglish, translate } from '../i18n/language';
 import {FONT, HEADING_FONT} from '../config';
 import {FACTIONS, factionStrength, type FactionId, type EraId} from './WorldCities';
 import {BANNER_CHAR} from './WorldMapLayers';
@@ -26,7 +27,7 @@ export function resourceBar(scene: Phaser.Scene, x: number, y: number, items: Ar
   for (const it of items) {
     const ix = cx + r, label = scene.add.text(ix + r + 8, y, it.label, {fontFamily: FONT, fontSize: (desk ? 13 : 14) + 'px', color: '#bfae88', resolution: 2}).setOrigin(0, .5);
     const value = scene.add.text(label.x + label.width + 6, y, String(it.value), {fontFamily: HEADING_FONT, fontSize: (desk ? 18 : 20) + 'px', color: '#f6dc9a', resolution: 2}).setOrigin(0, .5);
-    const glyph = scene.add.text(ix, y, it.glyph, {fontFamily: HEADING_FONT, fontSize: Math.round(r * 1.15) + 'px', color: '#fbe7cc', resolution: 2}).setOrigin(.5);
+    const glyph = scene.add.text(ix, y, isEnglish() ? (it.glyph==='钱'?'$':'◆') : it.glyph, {fontFamily: HEADING_FONT, fontSize: Math.round(r * 1.15) + 'px', color: '#fbe7cc', resolution: 2}).setOrigin(.5);
     const tint = it.tint, at = ix;
     parts.push(() => g.fillStyle(tint, 1).fillCircle(at, y, r).lineStyle(1.5, GOLD, .95).strokeCircle(at, y, r));
     root.add([label, value, glyph]);
@@ -49,7 +50,7 @@ export function factionStrip(scene: Phaser.Scene, x: number, y: number, maxW: nu
   const head = scene.add.text(x + 12, y, '势力', {fontFamily: HEADING_FONT, fontSize: size + 1 + 'px', color: '#e8c47a', resolution: 2}).setOrigin(0, .5); root.add(head);
   let cx = head.x + head.width + 10; const h = desk ? 28 : 32, pills: Array<() => void> = [];
   for (const [f, n] of rows) {
-    const t = scene.add.text(0, y, `${FACTIONS[f].name} ${n}`, {fontFamily: FONT, fontSize: size + 'px', color: f === 'player' ? '#d8f5dc' : '#f2e6c8', resolution: 2}).setOrigin(0, .5);
+    const t = scene.add.text(0, y, `${translate(FACTIONS[f].name)} ${n}`, {fontFamily: FONT, fontSize: size + 'px', color: f === 'player' ? '#d8f5dc' : '#f2e6c8', resolution: 2}).setOrigin(0, .5);
     const pw = 14 + t.width + 10; if (cx + pw > x + maxW - 8) { t.destroy(); break; }
     t.setX(cx + 14); root.add(t);
     const px = cx, color = FACTIONS[f].color, player = f === 'player';
@@ -85,7 +86,8 @@ export function factionCorner(scene: Phaser.Scene, x: number, y: number, era: Er
 /** 疆域大字：势力名写在疆域上（随地图缩放），字距拉开、半透明，像史书地图的题字。 */
 export function realmLabels(scene: Phaser.Scene, labels: readonly TerritoryLabel[]): Phaser.GameObjects.Text[] {
   return labels.filter(l => l.faction !== 'han').map(l => {
-    const name = FACTIONS[l.faction].name.split('').join(' ');
+    const faction = FACTIONS[l.faction].name;
+    const name = isEnglish() ? translate(faction) : faction.split('').join(' ');
     const mine = REALM_V2 && l.faction === 'player';
     return scene.add.text(l.x, l.y, name, {fontFamily: HEADING_FONT, fontSize: Math.round(l.size * (mine ? 1.15 : 1)) + 'px', color: mine ? '#ffe08a' : FACTIONS[l.faction].css, resolution: 2})
       .setOrigin(.5).setAlpha(mine ? .92 : .62).setStroke('#120c06', Math.max(3, l.size * .09)).setShadow(0, 2, '#000000', 4, true, true).setName('realm-' + l.faction);
@@ -102,6 +104,7 @@ export function ownerSeal(scene: Phaser.Scene, x: number, y: number, size: numbe
       .fillStyle(color, 1).fillRoundedRect(-size / 2, -size / 2, size, size, 6)
       .lineStyle(2, 0xf0d496, .9).strokeRoundedRect(-size / 2 + 4, -size / 2 + 4, size - 8, size - 8, 4);
     t.setText(glyph.length > 1 ? glyph.split('').join('\n') : glyph).setFontSize(Math.round(size * (glyph.length > 1 ? .3 : .5))).setLineSpacing(-4);
+    if(isEnglish())t.setScale(Math.min(1,(size-8)/Math.max(1,t.width)));
   };
   return {root, set};
 }

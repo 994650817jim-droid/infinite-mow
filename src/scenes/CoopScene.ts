@@ -526,6 +526,7 @@ export class CoopScene extends Phaser.Scene {
     const nextIds=roster.waves[state.gauntlet.wave<=10?state.gauntlet.wave-1:7+(state.gauntlet.wave-11)%3]??[];
     for(const id of nextIds)this.loadTroop(id);
     for (const fighter of state.players) this.updateFighter(fighter);
+    if (immediate) this.positionFighterLabels();
     const liveIds = new Set<number>();
     for (const enemy of state.enemies) {
       liveIds.add(enemy.id);
@@ -644,6 +645,20 @@ export class CoopScene extends Phaser.Scene {
     }
   }
 
+  private positionFighterLabels(): void {
+    const players = [this.fighters.get(0), this.fighters.get(1)];
+    for (const p of players) {
+      if (p) p.label.setPosition(p.body.x, p.body.y - 78 * .78 - 8).setDepth(81);
+    }
+    const [a, b] = players;
+    if (!a || !b) return;
+    const dx = Math.abs(a.label.x - b.label.x);
+    const gap = (a.label.displayHeight + b.label.displayHeight) / 2 + 2;
+    if (dx >= (a.label.displayWidth + b.label.displayWidth) / 2 + 2 || Math.abs(a.label.y - b.label.y) >= gap) return;
+    const [upper, lower] = a.label.y <= b.label.y ? [a.label, b.label] : [b.label, a.label];
+    upper.y = lower.y - gap;
+  }
+
   private updateFoe(enemy: Foe, attack?: BossWarning): void {
     if(enemy.general)this.loadGeneral(enemy.general.id);
     const challenge = enemy.general && mythicBoss(enemy.general.id);
@@ -697,7 +712,7 @@ export class CoopScene extends Phaser.Scene {
       } else view.body.setFrame(dir * 4).setFlipX(false);
     } else view.body.setFlipX(false).setFrame(face * 4 + (enemy.cue ? Math.floor(this.time.now / 150) % 4 : frame));
     if(!enemy.boss)view.label.setText(enemy.cue?.kind==='heal'?'施药':enemy.cue?.kind==='signal'?'鸣号':'').setFontSize(11);
-    if (enemy.boss) view.label.setText(`${enemy.general?.name ?? '敌将'}${enemy.enraged ? ' · 奋威' : ''} ${Math.ceil(enemy.hp)}/${enemy.maxHp}`);
+    if (enemy.boss) view.label.setText(`${translate(enemy.general?.name ?? '敌将')}${enemy.enraged ? ' · '+translate('奋威') : ''} ${Math.ceil(enemy.hp)}/${enemy.maxHp}`);
   }
 
   private loadTroop(id:string):void {
@@ -948,9 +963,10 @@ export class CoopScene extends Phaser.Scene {
         if (Number(body.frame.name) !== frame && body.texture.has(String(frame))) body.setFrame(frame);
       }
       body.setDepth(body.y / 10);
-      label.setPosition(body.x, body.y - (view.lastSeen!==undefined ? 78 : body.displayHeight) * .78 - 8).setDepth(81);
+      if (view.lastSeen===undefined) label.setPosition(body.x, body.y - body.displayHeight * .78 - 8).setDepth(81);
     };
     this.fighters.forEach((v,id)=>smooth(v,(id===this.slot?frame.latest:frame.b).party.get(id),id===this.slot));
+    this.positionFighterLabels();
     this.foes.forEach((v,id)=>smooth(v,frame.b.foes.get(id)));
     this.presentCues(state);
     const self = this.fighters.get(this.slot)?.body;

@@ -84,6 +84,7 @@ import type { Enemy } from '../entities/Enemy';
 import { CHARACTERS, type RunConfig } from '../data/characters';
 import type { RunEndReason, UpgradeOption } from '../types';
 import type { FollowerTemplate } from '../data/recruits';
+import { isEnglish, translate } from '../i18n/language';
 
 /** 名将的首领图与战役数值：图键、要载的图、首领数值、这一章的首领风格（bossStyle）、画法（arc = 4×8 首领图 / walk = 四方向行走表）。 */
 interface BossArt { tex: string; sheet?: string; def: EnemyDef; style: ChapterDef['bossStyle']; layout: 'arc' | 'walk' }
@@ -308,7 +309,7 @@ export function gauntletGameSceneClass(Base: typeof GameScene) {
       if(previewBoss)prepareMythicActions(this,previewBoss.id);
       this.bossWarned = true; this.gEliteAt = GAUNTLET.eliteFirst;
       this.hudTexts.chapter.setText(''); // 关名不写（见 updateTrack）
-      this.time.delayedCall(500, () => { if (!this.over && !previewBoss) this.showWaveBanner(GAUNTLET_NAME + ' · 第 1 阵', false, `敌军 ${waveTroopSet(1).troops.name} · 割草 ${GAUNTLET.mowSec} 秒后名将登场 · 共 ${GAUNTLET.waves} 阵`); });
+      this.time.delayedCall(500, () => { if (!this.over && !previewBoss) this.showWaveBanner(GAUNTLET_NAME + ' · 第 1 阵', false, this.waveBriefing(1, true)); });
       this.moveDevBadge();
       this.gTrack?.destroy(); this.gTrack = new GauntletTrack(this, GAUNTLET.waves, 'hud_medal2_' + this.runConfig.character, SEAL_KEY); this.gTrack.setWave(this.gWave, true);
       this.gStrikes = new Strikes({ scene: this, player: this.player, army: this.legion, now: () => this.combatNow }); // 地面落点打击（手绘预警圈 → 命中序列帧）：郝昭箭楼、司马懿
@@ -648,7 +649,14 @@ export function gauntletGameSceneClass(Base: typeof GameScene) {
       this.showGrowthNotice(`已排除「${o.name}」· 本局不再出现`); this.renderCards();
     }
     protected renderCards(): void { super.renderCards(); this.paintExclude(); this.paintRarity(); }
-    protected setMode(mode: Parameters<GameScene['setMode']>[0]): void { if (mode !== 'levelup') this.gExcluding = false; super.setMode(mode); this.paintExclude(); this.paintRarity(); }
+    protected setMode(mode: Parameters<GameScene['setMode']>[0]): void {
+      if (mode !== 'levelup') this.gExcluding = false;
+      if (mode !== 'bossloot') {
+        this.levelPanel?.getByName('gauntlet-decline')?.destroy();
+        (this.levelPanel?.getByName('upgrade-title') as Phaser.GameObjects.Text | null)?.setScale(1);
+      }
+      super.setMode(mode); this.paintExclude(); this.paintRarity();
+    }
     /** 排除按钮：在「换一批」左边，同一套字样；只在升级三选一时显示。 */
     private paintExclude(): void {
       const panel = this.levelPanel, rr = panel?.getByName('upgrade-reroll') as Phaser.GameObjects.Text | null; if (!panel || !rr) return;
@@ -741,12 +749,18 @@ export function gauntletGameSceneClass(Base: typeof GameScene) {
       this.events.once('shutdown', () => { el.style.left = left; el.style.top = top; });
     }
     /** 进度条线下的小字：第 N/10 阵 · 距名将登场 mm:ss / 名将名字 / 已斩；无尽写「无尽 · 第 N 阵」。 */
+    private waveBriefing(wave: number, opening = false): string {
+      const enemy = waveTroopSet(wave).troops.name;
+      if (isEnglish()) return translate(enemy) + ' · General arrives in ' + GAUNTLET.mowSec + 's' + (opening ? ' · ' + GAUNTLET.waves + ' waves' : '');
+      return `敌军 ${enemy} · 割草 ${GAUNTLET.mowSec} 秒后名将登场` + (opening ? ` · 共 ${GAUNTLET.waves} 阵` : '');
+    }
     private waveLine(): string {
       const n = this.gEndless ? `无尽 · 第 ${this.gWave} 阵` :
         `${tierTitle[this.gTier]} · ${challengeWave(this.gTier,this.gWave,GAUNTLET.waves,this.mythicSize)}/${this.stageSize}`;
       if (this.gPhase === 'mow') { const left = Math.max(0, Math.ceil(this.mowSeconds - this.waveT)); return `${n} · 距名将登场 ${String(Math.floor(left / 60)).padStart(2, '0')}:${String(left % 60).padStart(2, '0')}`; }
       if (this.gPhase === 'boss') return `${n} · ${challengeChoices(this.gTier,this.gWave,GAUNTLET.waves,this.mythicSize).length ? '守关 · ' : ''}${this.gCur?.dual?'河北双雄 · 颜良 / 文丑':this.gCur?.name ?? ''}`;
-      return `${n} · 已斩 ${this.gKills[this.gKills.length - 1]?.name ?? ''}`;
+      const defeated = this.gKills[this.gKills.length - 1];
+      return n + ' · ' + (defeated ? '已斩 ' + defeated.name : '本阵已平定');
     }
     /** 十阵进度条：割草时标按时间从上一节点匀速走向这一阵的节点（走到头 = 名将登场），名将在场 / 斩将后停在节点。 */
     private updateTrack(): void {
@@ -758,7 +772,7 @@ export function gauntletGameSceneClass(Base: typeof GameScene) {
       const hud = this.mode === 'none' && !this.over, ink = this.combatNow < this.gInkUntil;
       t.setVisible(hud); t.setCaptionVisible(!ink); this.hudTexts.timer.setVisible(hud && !ink);
       // 计时器、关名放在进度条下面：基类每换一次关卡定义（本模式每阵都换）会把它们放回原位，这里每帧摆回来
-      const ty = GauntletTrack.HEIGHT + 3; if (this.hudTexts.timer.y !== ty) { this.hudTexts.timer.setY(ty); this.hudTexts.chapter.setY(ty + 30); }
+      const ty = t.root.y + GauntletTrack.HEIGHT + 3; if (this.hudTexts.timer.y !== ty) { this.hudTexts.timer.setY(ty); this.hudTexts.chapter.setY(ty + 30); }
       if (this.hudTexts.chapter.text) this.hudTexts.chapter.setText(''); // 计时器下那行关名（基类按关卡定义写「名将连战」）不写：进度条已标明，空出来不压名将登场横幅
     }
     /** 名将小头像（进度条节点）：结算头像那张裁好的全身图取上半截，裁成圆形。 */
@@ -1154,7 +1168,11 @@ export function gauntletGameSceneClass(Base: typeof GameScene) {
     }
     private showLoot(title: string, hint: string, opts: UpgradeOption[], after: () => void): void {
       this.sfx.level();
-      (this.levelPanel.getByName('upgrade-title') as Phaser.GameObjects.Text | null)?.setText(title);
+      const heading = this.levelPanel.getByName('upgrade-title') as Phaser.GameObjects.Text | null;
+      if (heading) {
+        heading.setText(title);
+        heading.setScale(Math.min(1, (GAME_WIDTH - 54) / Math.max(1, heading.width)));
+      }
       (this.levelPanel.getByName('upgrade-points-hint') as Phaser.GameObjects.Text | null)?.setVisible(true).setText(hint);
       this.upgradeOptions = opts.map(o => ({ ...o, apply: (p, w, g) => { this.gStats.lootPicks.push(o.id); o.apply(p, w, g); } }));
       this.lootContinue = () => { this.setMode('none'); after(); this.resumePendingChoices(); };
@@ -1176,6 +1194,17 @@ export function gauntletGameSceneClass(Base: typeof GameScene) {
         apply: () => { this.dropFollower(f); this.takeFollower(nb); } }));
       opts.push({ id: 'gauntlet_keep', name: '不收 ' + nb.name, desc: '副将不变', kind: 'foundation', categoryLabel: '副将', scope: 'once', icon: this.portrait(nb), apply: () => {} });
       this.showLoot(`副将已满 · 收 ${nb.name} 换下谁`, '选一位离队，或者不收', opts, () => this.maybeQiyu());
+      // Three cards hold the current lieutenants. Put the fourth (decline) action in the footer.
+      if (opts.length > this.cardViews.length) {
+        const note = this.levelPanel.getByName('upgrade-lock-note') as Phaser.GameObjects.Text;
+        note.setVisible(false);
+        const decline = this.add.text(note.x, note.y, opts[opts.length-1].name, {
+          fontFamily: HEADING_FONT, fontSize: '18px', color: '#f0d79e', resolution: 2,
+        }).setOrigin(.5).setPadding(12, 8).setBackgroundColor('#33271e').setScrollFactor(0)
+          .setName('gauntlet-decline').setInteractive({useHandCursor:true});
+        decline.on('pointerdown', () => this.chooseUpgrade(opts.length-1));
+        this.levelPanel.add(decline);
+      }
     }
     private dropFollower(f: Follower): void {
       const sq = this.followers; if (!sq) return; const i = sq.members.indexOf(f); if (i >= 0) { f.destroy(); sq.members.splice(i, 1); sq.members.forEach((m, k) => { m.slot = k; }); }
@@ -1257,7 +1286,7 @@ export function gauntletGameSceneClass(Base: typeof GameScene) {
           this.waveBoss().name+' · '+this.mowSeconds+' 秒后登场');
         return;
       }
-      this.showWaveBanner(this.gEndless ? `无尽 · 第 ${this.gWave} 阵` : this.gWave === GAUNTLET.waves ? `第 ${this.gWave} 阵 · 守关之战` : `第 ${this.gWave} 阵`, false, `敌军 ${waveTroopSet(this.difficultyWave).troops.name} · 割草 ${GAUNTLET.mowSec} 秒后名将登场`);
+      this.showWaveBanner(this.gEndless ? `无尽 · 第 ${this.gWave} 阵` : this.gWave === GAUNTLET.waves ? `第 ${this.gWave} 阵 · 守关之战` : `第 ${this.gWave} 阵`, false, this.waveBriefing(this.difficultyWave));
     }
 
     // ———— 结算：打到第几阵、斩了哪些名将（头像一排）、用时、最高连斩；按斩将数给钱币 / 武学残卷 ————

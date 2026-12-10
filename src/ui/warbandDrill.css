@@ -7,6 +7,9 @@
 [data-warband] button:disabled{opacity:.58;cursor:default}
 [data-warband] .wb-roster{margin-top:5px;color:#d7cbaa;font-variant-numeric:tabular-nums}
 [data-warband] .wb-caption{margin:3px 0 7px;color:#f4ead9}
+:lang(en) [data-warband] .wb-caption{white-space:pre-line}
+:lang(en) [data-warband] .wb-orders{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+:lang(en) [data-warband] .wb-orders button{padding-inline:2px}
 [data-warband] section:not([hidden]){display:flex;flex-wrap:wrap;gap:5px;border-top:1px solid #79684f;padding-top:7px;margin-top:7px}
 [data-warband] section b{width:100%;color:#e7be7b}
 @media (orientation:landscape){[data-warband]{top:auto;right:auto;left:max(10px,env(safe-area-inset-left));bottom:max(10px,env(safe-area-inset-bottom))}}

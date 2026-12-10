@@ -4145,7 +4145,7 @@ export class GameScene extends Phaser.Scene {
       this.paintUpgradeCard(view);
       view.name.setText(option.name);
       // 卡片说明统一称“首领”：中英混排时“Boss”会被拆成两行。
-      const plain=option.desc.replace(/Boss/g,'首领');view.desc.setText(plain).setVisible(false);
+      const plain=isEnglish()?option.desc:option.desc.replace(/Boss/g,'首领');view.desc.setText(plain).setVisible(false);
       view.name.setFontSize(IS_DESKTOP?21:21);
       while(view.name.height>(IS_DESKTOP?50:30)&&parseInt(String(view.name.style.fontSize))>15)view.name.setFontSize(parseInt(String(view.name.style.fontSize))-1);
       // 名称与说明之间的分隔线（带菱形），随名称高度下移。
@@ -4154,9 +4154,9 @@ export class GameScene extends Phaser.Scene {
       view.desc.setY(ruleY+(IS_DESKTOP?10:7));
       // 说明正文：数字高亮、自己换行；放不下就逐级缩字号（最小 13）
       { const INK=GameScene.INK_LEVELUP;
-        const maxH=isEnglish()?view.h/2-(IS_DESKTOP?42:32)-view.desc.y:IS_DESKTOP?view.h-246:view.h-104;
+        const maxH=isEnglish()?view.h/2-(IS_DESKTOP?42:16)-view.desc.y:IS_DESKTOP?view.h-246:view.h-104;
         let size=IS_DESKTOP?16:17;
-        const style=(sz:number)=>({maxW:IS_DESKTOP?view.w-40:view.w-122,size:sz,lineSpacing:IS_DESKTOP?3:5,family:FONT,color:INK?'#33281d':IS_DESKTOP?'#e8d8b2':'#dacfba',hi:INK?'#8a2a1c':'#ffd76a',stroke:INK?'#efe4c9':'#120904',strokeW:IS_DESKTOP?2:0,align:(IS_DESKTOP?'center':'left') as 'center'|'left'});
+        const style=(sz:number)=>({maxW:IS_DESKTOP?view.w-40:view.w-122,size:sz,lineSpacing:IS_DESKTOP?3:isEnglish()?2:5,family:FONT,color:INK?'#33281d':IS_DESKTOP?'#e8d8b2':'#dacfba',hi:INK?'#8a2a1c':'#ffd76a',stroke:INK?'#efe4c9':'#120904',strokeW:IS_DESKTOP?2:0,align:(IS_DESKTOP?'center':'left') as 'center'|'left'});
         let hgt=layoutRich(this,view.rich,plain,style(size));while(hgt>maxH&&size>13){size--;hgt=layoutRich(this,view.rich,plain,style(size));}
         if(isEnglish())view.rich.setScale(Math.min(1,maxH/Math.max(1,hgt)));
         view.rich.setPosition(view.desc.x,view.desc.y).setVisible(true).setData('size',size).setData('h',hgt).setData('maxH',maxH); }
@@ -5978,9 +5978,11 @@ export class GameScene extends Phaser.Scene {
   protected buildOverlays(): void {
     this.levelPanel = this.add.container(0, 0).setScrollFactor(0).setDepth(DEPTH.overlay).setVisible(false);
     const dim = this.add.rectangle(0, 0, GAME_WIDTH, GAME_HEIGHT, 0x0c0906, 0.86).setOrigin(0, 0).setInteractive();
-    const d = IS_DESKTOP;
+    const d = IS_DESKTOP, mobileEnglish = !d && isEnglish();
+    const cardHeight = d ? 340 : mobileEnglish ? Math.min(270, Math.floor((GAME_HEIGHT - 178) / 3) - 12) : 176;
+    const stackTop = mobileEnglish ? (GAME_HEIGHT - 3 * cardHeight - 24) / 2 + 38 : 0;
     const title = this.add
-      .text(GAME_WIDTH / 2, d ? 52 : 120 + Math.max(0, Math.round((GAME_HEIGHT - 960) / 2)), '将星精进 · 择一强化', { fontFamily: HEADING_FONT, fontSize: d ? '28px' : '30px', color: '#f0d79e', resolution: 2 })
+      .text(GAME_WIDTH / 2, d ? 52 : mobileEnglish ? stackTop - 78 : 120 + Math.max(0, Math.round((GAME_HEIGHT - 960) / 2)), '将星精进 · 择一强化', { fontFamily: HEADING_FONT, fontSize: d ? '28px' : '30px', color: '#f0d79e', resolution: 2 })
       .setOrigin(0.5).setLetterSpacing(4).setShadow(0, 2, '#0a0603', 4, true, true);
     title.setName('upgrade-title');
     // 2026-11-17 用户「统一书法字体」：电脑版标题与主页「乱世千军」、点将页同字体同金色；正文象牙白、描边统一
@@ -5991,7 +5993,7 @@ export class GameScene extends Phaser.Scene {
     if (titleInk) dim.setFillStyle(0x16110c, .9);
     this.levelPanel.add(titleInk ? [dim, titleInk.setScrollFactor(0), title] : [dim, title]);
     // 战功提示：局内每升一级一次三选一；属性点来自武将等级（跨战斗）
-    this.levelPanel.add(this.add.text(GAME_WIDTH / 2, title.y + (d ? 44 : 66), '', { fontFamily: FONT, fontSize: '15px', color: d ? IVORY : '#cdb98a', resolution: 2 }).setOrigin(0.5).setShadow(0, 1, '#0a0603', 3, true, true).setStroke(STROKE, d ? 3 : 0).setName('upgrade-points-hint'));
+    this.levelPanel.add(this.add.text(GAME_WIDTH / 2, title.y + (d ? 44 : mobileEnglish ? 39 : 66), '', { fontFamily: FONT, fontSize: '15px', color: d ? IVORY : '#cdb98a', resolution: 2 }).setOrigin(0.5).setShadow(0, 1, '#0a0603', 3, true, true).setStroke(STROKE, d ? 3 : 0).setName('upgrade-points-hint'));
     this.rerollButton=this.add.text(GAME_WIDTH-(d?28:32),d?24:42,'',{fontFamily:d?HEADING_FONT:FONT,fontSize:'16px',color:d?'#e8d3a6':'#e8cf91',resolution:2}).setOrigin(1,0).setPadding(16,10).setBackgroundColor(d?'rgba(0,0,0,0)':'rgba(52,38,24,0.92)').setStroke(STROKE,d?4:0).setShadow(0,1,'#0a0603',2,true,true).setName('upgrade-reroll').setInteractive({useHandCursor:true}).on('pointerdown',()=>this.rerollUpgrades());this.levelPanel.add(this.rerollButton);
 
 
@@ -6002,14 +6004,14 @@ export class GameScene extends Phaser.Scene {
     }
     const sub=this.add.text(GAME_WIDTH/2,d?88:160+Math.max(0,Math.round((GAME_HEIGHT-960)/2)),'三择其一 · 点击卡片获得强化',warText(14,'#c6b99e')).setOrigin(.5).setName('upgrade-subtitle');
     const subRule=this.add.graphics().lineStyle(1,0xc9a96a,.45).lineBetween(GAME_WIDTH/2-170,sub.y,GAME_WIDTH/2-110,sub.y).lineBetween(GAME_WIDTH/2+110,sub.y,GAME_WIDTH/2+170,sub.y);
-    if (d) { sub.setVisible(false); subRule.setVisible(false); } // 电脑版去掉「三择其一 · 点击卡片获得强化」（少字）
+    if (d || mobileEnglish) { sub.setVisible(false); subRule.setVisible(false); } // 电脑版去掉「三择其一 · 点击卡片获得强化」（少字）
     this.levelPanel.add([sub,subRule]);
     // 2026-11-19 用户「关于技能3选一描述需要检查优化一下」：本次征程的成长选定后不可更改（行营休整可花军粮重整）
-    this.levelPanel.add(this.add.text(GAME_WIDTH/2,d?510:292+Math.max(0,Math.round((GAME_HEIGHT-960)/2))+2*192+120,'选定后本次征程不可更改（可在行营休整花费钱币重整）',{fontFamily:FONT,fontSize:'14px',color:d?'#c9b48a':'#bfae8a',resolution:2}).setOrigin(.5).setStroke(STROKE,d?3:0).setScrollFactor(0).setName('upgrade-lock-note'));
+    this.levelPanel.add(this.add.text(GAME_WIDTH/2,d?510:mobileEnglish?stackTop+3*cardHeight+47:292+Math.max(0,Math.round((GAME_HEIGHT-960)/2))+2*192+120,'选定后本次征程不可更改（可在行营休整花费钱币重整）',{fontFamily:FONT,fontSize:'14px',color:d?'#c9b48a':'#bfae8a',resolution:2}).setOrigin(.5).setStroke(STROKE,d?3:0).setScrollFactor(0).setName('upgrade-lock-note').setWordWrapWidth(GAME_WIDTH - 38, true).setAlign('center'));
     // 三选一卡片：每张卡是一个容器（入场滑入、悬停上浮），卡面按类别着色。电脑横排、手机竖排。
     const pad=d?0:Math.max(0,Math.round((GAME_HEIGHT-960)/2));
     for(let i=0;i<3;i++){
-      const w=d?272:480,h=d?340:176,x=d?GAME_WIDTH/2+(i-1)*292:GAME_WIDTH/2,y=d?300:292+pad+i*192;
+      const w=d?272:480,h=cardHeight,x=d?GAME_WIDTH/2+(i-1)*292:GAME_WIDTH/2,y=d?300:mobileEnglish?stackTop+h/2+i*(h+12):292+pad+i*192;
       const medal=d?{x:Math.round(w/2),y:70,r:36}:{x:56,y:Math.round(h/2),r:34};
       const root=this.add.container(x,y);
       const bg=this.add.image(0,0,upgradeCardTexture(this,w,h,UPGRADE_ACCENT.passive,medal)).setDisplaySize(w+32,h+32).setInteractive({useHandCursor:true}).setName('upgrade-card-'+i);
@@ -6025,6 +6027,7 @@ export class GameScene extends Phaser.Scene {
       const scope=this.add.text(d?16-w/2:w/2-16,d?16-h/2:14-h/2,'',{fontFamily:HEADING_FONT,fontSize:'12px',color:'#ffffff',resolution:2}).setPadding(8,2).setOrigin(d?0:1,0).setName('upgrade-card-scope-'+i);
       if (!d && isEnglish()) scope.setX(medal.x - w / 2).setOrigin(.5, 0);
       const hint=this.add.text(d?0:w/2-16,d?h/2-22:h/2-14,d?'按 '+hotkeyLabel((['pick1','pick2','pick3'] as const)[i]??'pick1')+' 选择':'点击选择',warText(11,'#9d8f78')).setOrigin(d?.5:1,1).setAlpha(.85);
+      if(mobileEnglish)hint.setX(medal.x-w/2).setOrigin(.5,1);
       if(d){ // 统一字体：卡名 / 标签 / 提示用标题字，正文用正文字；水墨版换深墨色 + 朱砂标签
         name.setFontFamily(HEADING_FONT).setColor(INK?'#1f1710':GOLD).setStroke(INK?'#efe4c9':STROKE,3);
         desc.setFontFamily(FONT).setColor(INK?'#33281d':IVORY).setStroke(INK?'#efe4c9':STROKE,INK?2:2);

@@ -9,6 +9,7 @@ import { CHAPTER_CLEAR_KEY } from './ChapterProgress';
 import { withGauntletLock } from './GauntletSaveLock';
 import { BACKUP_KEY, WORLD_KEY, type WorldSave } from '../world/WorldStore';
 import { getCharacter } from '../data/characters';
+import { isEnglish, translate } from '../i18n/language';
 import { CHAPTER_TIMELINE, chapterStagesDone, chapterStages, type TimelineProgress } from '../world/ChapterTimeline';
 
 export const SLOT_COUNT = 3;
@@ -122,13 +123,14 @@ export function summarize(i: number): SlotSummary {
   else if (cur > 0 && chapters[cur][2] === 0 && !w.worldAvailable && !w.cleared?.huangjin) cur = 0;
   const [num, name, done, total] = chapters[cur];
   const parts: string[] = [];
-  if (w.ownedCities?.length) parts.push(`城池 ${w.ownedCities.length}`);
+  if (w.ownedCities?.length) parts.push(isEnglish() ? `Cities: ${w.ownedCities.length}` : `城池 ${w.ownedCities.length}`);
   // v9 只剩军粮（旧存档在读入时折算，这里只显示存档里的数）
-  if (w.provisions !== undefined) parts.push(`钱币 ${w.provisions}`);
+  if (w.provisions !== undefined) parts.push(isEnglish() ? `Coins: ${w.provisions}` : `钱币 ${w.provisions}`);
   let hero: string | undefined;
   try { hero = d!.im_last_hero ? getCharacter(d!.im_last_hero as never).name : undefined; } catch { hero = undefined; }
   const at = Number(d![SLOT_TOUCH_KEY]);
-  return { index: i, active, empty: false, hero, progress: `${num} · ${name} ${Math.min(done, total)}/${total}`, detail: parts.join(' · ') || undefined, savedAt: at > 0 ? at : undefined };
+  const heading = isEnglish() ? `Ch. ${cur + 1} · ${translate(name)}` : `${num} · ${name}`;
+  return { index: i, active, empty: false, hero, progress: `${heading} ${Math.min(done, total)}/${total}`, detail: parts.join(' · ') || undefined, savedAt: at > 0 ? at : undefined };
 }
 
 export function listSlots(): SlotSummary[] { return Array.from({ length: SLOT_COUNT }, (_, i) => summarize(i)); }

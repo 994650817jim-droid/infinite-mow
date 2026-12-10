@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { DEPTH, FONT, GAME_WIDTH } from '../config';
+import { isEnglish } from '../i18n/language';
 
 /**
  * 名将连战顶部「十阵」进度条（总制作人 11-21，用户「要做个可以动的进度条」；11-21 验收第二轮：下移、放大、标骑在线上）。
@@ -32,7 +33,7 @@ export class GauntletTrack {
 
   constructor(private readonly scene: Phaser.Scene, private readonly waves: number, private readonly heroMedal: string, private readonly sealKey: string) {
     const desktop = GAME_WIDTH >= 900; this.w = desktop ? 400 : 300; // 右端守关节点离舆图卷轴留 15px 以上
-    this.root = scene.add.container(GAME_WIDTH / 2, 0).setScrollFactor(0).setDepth(DEPTH.hud + 2).setName('gauntlet-track');
+    this.root = scene.add.container(GAME_WIDTH / 2, !desktop && isEnglish() ? 50 : 0).setScrollFactor(0).setDepth(DEPTH.hud + 2).setName('gauntlet-track');
     // 墨线（下垫一道柔和暗影，压在亮地面上也看得清）：同战况线，不画底板
     const back = scene.add.graphics();
     back.lineStyle(7, 0x000000, .3).lineBetween(-this.w / 2 - 1, LINE_Y + 1, this.w / 2 + 1, LINE_Y + 1);

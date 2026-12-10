@@ -7,6 +7,7 @@ import { paintV2Road } from '../systems/EnvGround';
 import { SishuiObstacles } from '../systems/SishuiObstacles';
 import { warbandLocation } from '../systems/WarbandSession';
 import { WarbandDrillHud, type DrillCommand } from '../ui/WarbandDrillHud';
+import { isEnglish, translate } from '../i18n/language';
 
 const levy=['swordsman','spearman','archer'] as const;
 type Offer='recruit'|'upgrade';
@@ -113,8 +114,11 @@ export class WarbandDrillScene extends GameScene {
   private openReward(){
     const offer=this.offers[0];if(!offer||this.choosing||this.closed||this.mode!=='none')return;
     this.choosing=true;this.setMode('story');
-    const opts=offer==='recruit'?levy.map(key=>({key,label:TROOPS[key].name+' +1'})):
-      [...levy.filter(key=>this.legion.levels[key]<3).map(key=>({key,label:TROOPS[key].name+' '+this.legion.levels[key]+'→'+(this.legion.levels[key]+1)+'级'})),{key:'hero',label:'主将兵刃 +8%'}];
+    const opts=offer==='recruit'?levy.map(key=>({key,label:translate(TROOPS[key].name)+' +1'})):
+      [...levy.filter(key=>this.legion.levels[key]<3).map(key=>{
+        const level=this.legion.levels[key];
+        return {key,label:isEnglish()?translate(TROOPS[key].name)+' Lv. '+level+' → '+(level+1):TROOPS[key].name+' '+level+'→'+(level+1)+'级'};
+      }),{key:'hero',label:'主将兵刃 +8%'}];
     this.orders.offer(offer==='recruit'?'晋级 · 选一名援兵':'缴获军械 · 选一项强化',offer,opts,key=>{
       if(!this.choosing||this.offers[0]!==offer)return;
       const kind=levy.find(v=>v===key);
@@ -129,8 +133,8 @@ export class WarbandDrillScene extends GameScene {
     const foes=this.warbandEnemies?.summaries()??[];
     const report=foes.map(t=>{
       const state=!t.leaderAlive?'·散':!this.fieldColumn?'':t.phase==='advance'?'·推进':'·接敌';
-      return t.name+' '+t.alive+state;
-    }).join('　');
+      return translate(t.name)+' '+t.alive+translate(state);
+    }).join(isEnglish()?' · ':'　');
     let hint=this.warbandEnemies?'列阵迎敌，击破领军者':!this.gatePassed?'向东穿过两排营帐之间的旗门':'出营后向东整队，迎击两营';
     if(this.warbandEnemies?.defeated)hint='敌阵已破，撤回部曲归队';
     let status='已归队';
@@ -138,7 +142,8 @@ export class WarbandDrillScene extends GameScene {
     else if(a.narrow && a.passage && this.fieldColumn)status='过门 '+a.passage.cleared+'/'+a.total;
     else if(a.moving)status=a.gathering?'跟阵 '+a.following+'/'+a.total:'随阵行军';
     else if(a.gathering)status='集结 '+a.mustered+'/'+a.total;
-    this.orders.paint('我军 '+a.total+'　阵亡 '+this.legion.dead+'　'+status,report?hint+'　'+report:hint,a.shape,a.order,!this.closed&&!this.choosing&&this.mode==='none');
+    const roster=isEnglish()?'Troops '+a.total+' · Fallen '+this.legion.dead+' · '+translate(status):'我军 '+a.total+'　阵亡 '+this.legion.dead+'　'+status;
+    this.orders.paint(roster,report?translate(hint)+(isEnglish()?'\n':'　')+report:hint,a.shape,a.order,!this.closed&&!this.choosing&&this.mode==='none');
   }
   protected override checkEnd(){
     if(!this.player.alive){this.finish(false);return;}
@@ -152,7 +157,8 @@ export class WarbandDrillScene extends GameScene {
   protected override finish(win:boolean){
     if(this.closed)return;
     this.closed=true;this.over=true;this.setMode('story');this.log('result',win?'victory':'defeat');this.paint();
-    this.orders.offer((win?'演武告捷':'演武结束')+' · 存活 '+this.legion.count+'　阵亡 '+this.legion.dead,'result',
+    const outcome=win?'演武告捷':'演武结束';
+    this.orders.offer(isEnglish()?translate(outcome)+' · '+this.legion.count+' survived · '+this.legion.dead+' fell':outcome+' · 存活 '+this.legion.count+'　阵亡 '+this.legion.dead,'result',
       [{key:'retry',label:'再次演武'},{key:'exit',label:'返回首页'}],k=>k==='retry'?location.reload():location.replace(warbandLocation()));
   }
   override update(time:number,delta:number){

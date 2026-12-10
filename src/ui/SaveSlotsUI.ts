@@ -5,6 +5,7 @@
 import Phaser from 'phaser';
 import { FONT, GAME_HEIGHT, GAME_WIDTH, HEADING_FONT, IS_DESKTOP } from '../config';
 import { homeCommand, warPanelTexture } from './HomeCommand';
+import { isEnglish, translate } from '../i18n/language';
 import { SlotBattleConflict, deleteSlotSafely, listSlots, reloadGame, switchSlotSafely, type SlotSummary } from '../systems/SaveSlots';
 
 const NUM = ['一', '二', '三'];
@@ -25,7 +26,7 @@ export class SaveSlotsUI {
     this.root = scene.add.container(0, 0).setDepth(520).setName('save-slots-panel');
     this.root.add(scene.add.rectangle(W / 2, H / 2, W, H, 0x130d09, .97).setInteractive());
     const label = (x: number, y: number, s: string, size: number, color = '#e8d0aa', font = FONT) => scene.add.text(x, y, s, { fontFamily: font, fontSize: size + 'px', color, resolution: 2 }).setOrigin(.5);
-    this.root.add(label(W / 2, D ? 44 : 90, '存 档', 28, '#efd399', HEADING_FONT).setLetterSpacing(8));
+    this.root.add(label(W / 2, D ? 44 : 90, '存 档', 28, '#efd399', HEADING_FONT).setLetterSpacing(isEnglish() ? 1 : 8));
     this.root.add(label(W / 2, D ? 78 : 130, '进度自动保存到当前存档位 · 切换存档会重新载入', 13, '#a89c8c'));
     const back = homeCommand(scene, W / 2, D ? H - 40 : H - 90, D ? 180 : 200, D ? 46 : 56, '返回');
     back.hit.setName('save-slots-close').setData('padDefault', true).on('pointerdown', () => this.close());
@@ -50,13 +51,15 @@ export class SaveSlotsUI {
     const left = x - w / 2 + 24, text = (tx: number, ty: number, str: string, size: number, color: string, font = FONT) =>
       add(scene.add.text(tx, ty, str, { fontFamily: font, fontSize: size + 'px', color, resolution: 2 }).setOrigin(0, .5));
     const titleY = D ? y - 30 : y - h / 2 + 28;
-    text(left, titleY, `存档${NUM[s.index]}`, 20, s.active ? '#f4d99f' : '#d8c4a0', HEADING_FONT);
-    if (s.active) add(scene.add.text(left + 92, titleY, '当前', { fontFamily: FONT, fontSize: '12px', color: '#1b120a', backgroundColor: '#d9b46a', padding: { x: 7, y: 2 }, resolution: 2 }).setOrigin(0, .5));
+    const title=text(left, titleY, isEnglish() ? `Save ${s.index + 1}` : `存档${NUM[s.index]}`, 20, s.active ? '#f4d99f' : '#d8c4a0', HEADING_FONT);
+    if (s.active) add(scene.add.text(title.x + title.width + 14, titleY, '当前', { fontFamily: FONT, fontSize: '12px', color: '#1b120a', backgroundColor: '#d9b46a', padding: { x: 7, y: 2 }, resolution: 2 }).setOrigin(0, .5));
     if (s.empty) {
       text(left, titleY + 34, '空存档位 · 新的征途', 15, '#8f8676');
     } else {
-      text(left, titleY + 30, [s.hero, s.progress].filter(Boolean).join(' · '), 16, '#eadfc8');
-      text(left, titleY + 56, [s.detail, s.savedAt ? '保存于 ' + when(s.savedAt) : ''].filter(Boolean).join('    '), 12, '#a99d88');
+      const summary = text(left, titleY + 30, [s.hero && translate(s.hero), s.progress].filter(Boolean).join(' · '), 16, '#eadfc8');
+      const available = w - 48 - (D ? (s.active ? 150 : 300) : 0);
+      if (summary.width > available) summary.setFontSize(14).setWordWrapWidth(available).setOrigin(0, 0).setY(titleY + 10);
+      text(left, titleY + 58, [s.detail, s.savedAt ? (isEnglish() ? 'Saved ' : '保存于 ') + when(s.savedAt) : ''].filter(Boolean).join('    '), 12, '#a99d88');
     }
     // 右侧按钮（手机布局放在卡片底部一行）
     const bw = D ? 136 : 140, bh = D ? 40 : 44, by = D ? y : y + h / 2 - 32, bx = D ? x + w / 2 - 24 - bw / 2 : x + w / 2 - 20 - bw / 2;

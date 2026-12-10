@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { isEnglish, translate } from '../i18n/language';
 import { inkSkin } from './HomeCommand';
 import { charmText } from '../data/charms';
 import { gearOwners, ownerName } from '../systems/RosterStore';
@@ -136,11 +137,13 @@ export class ItemBagUI {
     { const bg = D && bagArt(this.scene, 'panel_bg'); if (bg) this.add(this.scene.add.image(x0 + pw / 2, y0 + ph / 2, bg).setDisplaySize(pw + 8, ph + 8)); }
 
     // 标题 + 计数（只算未穿戴的）+ 关闭
-    this.text(x0 + 28, y0 + (D ? 18 : 22), '行囊', D ? 26 : 30, '#f2ddae', true);
+    this.text(x0 + 28, y0 + (D ? 18 : 22), isEnglish() ? 'Bag' : '行囊', D ? 26 : 30, '#f2ddae', true);
     const loose = looseCount(s), over = loose > BAG_CAPACITY;
-    const countText = this.text(x0 + (D ? 100 : 108), y0 + (D ? 28 : 34), `未穿戴 ${loose} / ${BAG_CAPACITY}${over ? ' · 已超出，可去军需商人出售' : ''}${this.battle ? (this.o.atRest ? ' · 休整中' : ' · 战斗中可换装') : ''}`, 13, over ? '#f08a6a' : '#b9a57a').setName('item-bag-count');
+    const compact = isEnglish() && !D;
+    const countText = this.text(x0 + (D ? 100 : 108), y0 + (compact ? 18 : D ? 28 : 34), `未穿戴 ${loose} / ${BAG_CAPACITY}${over ? ' · 已超出，可去军需商人出售' : ''}${this.battle ? (this.o.atRest ? ' · 休整中' : ' · 战斗中可换装') : ''}`, 13, over ? '#f08a6a' : '#b9a57a').setName('item-bag-count');
+    if (compact && countText.width > pw * .31) countText.setScale(pw * .31 / countText.width);
     // 钱币一行（2026-11-21 用户「行囊可以看到钱币数量」）：战斗 / 行营里是本局随军钱币，主页 / 营寨里是营寨钱币
-    { const war = this.battle, n = war ? Math.round((this.scene as unknown as { legion?: { food: number } }).legion?.food ?? 0) : loadWorld().provisions, cx = countText.x + countText.width + 30, cy = countText.y + countText.height / 2;
+    { const war = this.battle, n = war ? Math.round((this.scene as unknown as { legion?: { food: number } }).legion?.food ?? 0) : loadWorld().provisions, cx = compact ? countText.x + 10 : countText.x + countText.width + 30, cy = compact ? countText.y + 28 : countText.y + countText.height / 2;
       const t = this.text(cx + 14, cy, `${war ? '随军钱币' : '钱币'} ${n}`, D ? 15 : 16, '#f3d48a', true).setOrigin(0, .5).setName('item-bag-coins');
       const icon = (): void => { if (!t.active || !this.scene.textures.exists(COIN_ART.flip)) return; const im = this.scene.add.image(cx, cy, COIN_ART.flip, 0).setDisplaySize(20, 20).setScrollFactor(0).setName('item-bag-coin-icon'); this.body.add(im); };
       if (this.scene.textures.exists(COIN_ART.flip)) icon(); else ensureCoinArt(this.scene, icon); }
@@ -235,7 +238,7 @@ export class ItemBagUI {
       // 本局缴获：左上角淡金「新」字（穿上即收入行囊；没穿的结算时按原规则带回）
       if (loot) tile.setData('loot', true).add(this.scene.add.text(-cell / 2 + 3, -cell / 2 + 2, '新', { fontFamily: HEADING_FONT, fontSize: '12px', color: '#fff4dc', backgroundColor: '#b8321e', resolution: 2 }).setPadding(3, 1).setName('item-new-badge'));
       const owner = loot ? undefined : equippedBy(s, item.uid);
-      if (owner) this.text(ix - cell / 2 + 2, iy + cell / 2 - 2, (ownerName(owner).slice(0, 1) || '装'), 12, '#fff0d6').setOrigin(0, 1).setBackgroundColor('#8f2416').setPadding(3, 1).setName('item-worn-seal'); // 已装备：朱印写武将名首字
+      if (owner) this.text(ix - cell / 2 + 2, iy + cell / 2 - 2, (translate(ownerName(owner)).slice(0, 1) || '装'), 12, '#fff0d6').setOrigin(0, 1).setBackgroundColor('#8f2416').setPadding(3, 1).setName('item-worn-seal'); // 已装备：朱印写武将名首字
     });
     // 行囊为空时不在格子上写提示（用户：「不需要这个字」）
     const pageY = y0 + ph - (D ? 36 : 44);
@@ -292,6 +295,7 @@ export class ItemBagUI {
   }
   /** 槽名竖排朱红小牌。 */
   private slotTag(x: number, y: number, label: string): void {
+    if (isEnglish()) return; // English slot names already appear beneath each tile.
     const t = this.text(x, y, [...label.replace(/[·\s]/g, '')].slice(0, 2).join('\n'), 11, '#ffe2a0', true).setOrigin(.5).setLineSpacing(-1);
     const w = 18, h = t.height + 10, tagArt = bagArt(this.scene, 'slot_tag');
     if (tagArt) this.add(this.scene.add.image(x, y, tagArt).setDisplaySize(w, h));
@@ -311,7 +315,7 @@ export class ItemBagUI {
         g.fillStyle(0x1b120b, 1).fillCircle(x, hy, r + 3).lineStyle(on ? 2.5 : 1.5, on ? 0xf3d48a : 0x9a7a46, 1).strokeCircle(x, hy, r + 2.5);
         const key = this.medalKey(c.id);
         if (key) this.add(sc.add.image(x, hy, key).setDisplaySize(r * 2, r * 2)).setAlpha(on ? 1 : .78);
-        else this.text(x, hy, c.name.replace(/（.*）/, '').slice(0, 1), 17, on ? '#fff3d6' : '#cdb98a', true).setOrigin(.5);
+        else this.text(x, hy, translate(c.name.replace(/（.*）/, '')).slice(0, 1), 17, on ? '#fff3d6' : '#cdb98a', true).setOrigin(.5);
         if (on) g.lineStyle(1, 0x7a2a1c, 1).strokeCircle(x, hy, r + .5);
         const ring = bagArt(sc, on ? 'medal_frame_selected' : 'medal_frame'); if (ring) { g.clear(); this.add(sc.add.image(x, hy, ring).setDisplaySize(r * 2 * 120 / 80, r * 2 * 120 / 80)); }
         this.text(x, hy + r + 9, c.name.replace(/（.*）/, '') + (worn ? '·' + worn : ''), 11, on ? '#f3d48a' : '#b9a57a').setOrigin(.5);
@@ -426,7 +430,7 @@ export class ItemBagUI {
       tile.on('pointerover', () => tile.setY(iy - 2)).on('pointerout', () => tile.setY(iy));
       if (loot) tile.setData('loot', true).add(sc.add.text(-cell / 2 + 3, -cell / 2 + 2, '新', { fontFamily: HEADING_FONT, fontSize: '12px', color: '#fff4dc', backgroundColor: '#b8321e', resolution: 2 }).setPadding(3, 1).setName('item-new-badge'));
       const owner = loot ? undefined : equippedBy(s, item.uid);
-      if (owner) tile.add(sc.add.text(-cell / 2 + 2, cell / 2 - 2, (ownerName(owner).slice(0, 1) || '装'), { fontFamily: HEADING_FONT, fontSize: '12px', fontStyle: 'bold', color: '#fff0d6', backgroundColor: '#8f2416', resolution: 2 }).setOrigin(0, 1).setPadding(3, 1).setName('item-worn-seal')); // 已装备：朱印写武将名首字
+      if (owner) tile.add(sc.add.text(-cell / 2 + 2, cell / 2 - 2, (translate(ownerName(owner)).slice(0, 1) || '装'), { fontFamily: HEADING_FONT, fontSize: '12px', fontStyle: 'bold', color: '#fff0d6', backgroundColor: '#8f2416', resolution: 2 }).setOrigin(0, 1).setPadding(3, 1).setName('item-worn-seal')); // 已装备：朱印写武将名首字
     });
     // 行囊为空时不在格子上写提示（用户：「不需要这个字」）
     this.button(tx + 30, pageY, '‹', 'item-page-prev', () => { this.page = Math.max(0, this.page - 1); this.render(); }, { disabled: this.page === 0, size: 16 });
@@ -531,7 +535,7 @@ export class ItemBagUI {
       const nameX = cx + isz + 16;
       this.text(nameX, cy + 4, (h.legend ? '★ ' : '') + h.name + (rider ? ` · ${CHARACTERS.find(c => c.id === rider)?.name ?? ''}骑乘` : ''), D ? 15 : 14, owned ? (h.legend ? '#f2a24e' : horseQuality(h) === 'white' ? '#e6e1d6' : '#ecd49a') : '#6f6250', false, card).setName('stable-name-' + h.id);
       const style = mountStyle(h.id).ride;
-      this.text(nameX, cy + (D ? 26 : 23), owned ? horseBonusText(h) + (style ? ' · ' + style.replace(/^[^：]+：/, '') : '') : '未获得 · ' + h.lore, 11, owned ? '#d8ccb0' : '#6f6250', false, card).setWordWrapWidth(cwid - isz - 110).setMaxLines(D ? 2 : 1);
+      this.text(nameX, cy + (D ? 26 : 23), owned ? horseBonusText(h) + (style ? ' · ' + style.replace(/^[^：]+：/, '') : '') : (isEnglish() ? 'Locked · ' + translate(h.lore) : '未获得 · ' + h.lore), 11, owned ? '#d8ccb0' : '#6f6250', false, card).setWordWrapWidth(cwid - isz - 110).setMaxLines(D ? 2 : 1);
       if (owned && unlocked && this.canChangeHorse && !recruitOnly) this.button(cx + cwid - 46, cy + (rowH - 6) / 2, mine ? '下马' : '骑乘', mine ? 'stable-dismount' : 'stable-ride-' + h.id, () => {
         rideHorse(this.hero, mine ? null : h.id); this.notice = mine ? `${heroName} 已下马` : `${heroName} 骑乘 ${h.name}${this.battle ? ' · 下一关出征生效' : ''}`; this.o.onGearChange?.(); this.render();
       }, { parent: card, size: 14, active: !mine, w: 50 });
@@ -559,9 +563,9 @@ export class ItemBagUI {
     this.text(x + 92, y + 56, `${def?.relic ? '首领遗珍 · ' + def.relic.boss + ' · ' : ''}${q.name} · ${SLOTS[slot].name}${owner ? ' · ' + ownerName(owner) + '已穿戴' : ''}`, 13, '#b9a57a', false, card).setName('item-detail-quality');
     let ty = y + 96;
     this.text(x + 26, ty, lines.join('\n'), 15, '#e9dcbc', false, card).setLineSpacing(6).setName('item-detail-affixes'); ty += lines.length * 25 + 6;
-    if (item.special) { this.text(x + 26, ty, `★ ${SPECIALS[item.special].name}：${SPECIALS[item.special].desc}`, 14, '#f3c37a', false, card).setWordWrapWidth(cw - 52); ty += 44; }
+    if (item.special) { const sp = SPECIALS[item.special]; this.text(x + 26, ty, isEnglish() ? `★ ${translate(sp.name)}: ${translate(sp.desc)}` : `★ ${sp.name}：${sp.desc}`, 14, '#f3c37a', false, card).setWordWrapWidth(cw - 52); ty += 44; }
     const ct = charmText(item); if (ct) { const c = this.text(x + 26, ty, ct, 14, '#f3c37a', false, card).setWordWrapWidth(cw - 52).setName('item-detail-charm'); ty += c.height + 8; }
-    if (legend) { this.text(x + 26, ty, '「' + legend.lore + '」', 13, '#9c8c6c', false, card); ty += 22; }
+    if (legend) { this.text(x + 26, ty, isEnglish() ? '“' + translate(legend.lore) + '”' : '「' + legend.lore + '」', 13, '#9c8c6c', false, card); ty += 22; }
     if (compare) { this.text(x + 26, ty, `对比当前（${itemName(current!)}）`, 13, '#b9a57a', false, card); this.text(x + 26, ty + 20, compare, 13, '#d8ccb0', false, card).setLineSpacing(2).setName('item-detail-compare'); ty += 22 + compare.split('\n').length * 18; }
     const ch = ty - y + 58, by = y + ch - 32;
     drawQualityFrame(g, x, y, cw, ch, item.quality, { hover: true });

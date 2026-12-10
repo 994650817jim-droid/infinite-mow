@@ -44,6 +44,10 @@ export function addMythicBossNameplate(
   const label = scene.add.text(x - 66, y + 9, name, {
     fontFamily: TITLE_FONT, fontSize: '30px', color: colors.name, resolution: 2,
   }).setOrigin(0, .5).setLetterSpacing(3).setShadow(0, 2, '#080b08', 3, true, true);
+  for (const line of [caption, label]) {
+    const available = WIDTH / 2 - 20 - line.x;
+    if (line.width > available) line.setScale(available / line.width);
+  }
   group.add([plate, portrait, caption, label]);
   return label;
 }

@@ -1,7 +1,7 @@
 import type Phaser from 'phaser';
 import { CHARACTERS, type CharacterId } from '../data/characters';
 import { heroOwned, LOCKED_HINT } from '../systems/RosterStore';
-import { isEnglish } from '../i18n/language';
+import { isEnglish, translate } from '../i18n/language';
 import { GAME_WIDTH as W } from '../config';
 
 type Button = {bg: Phaser.GameObjects.Rectangle; t: Phaser.GameObjects.Text};
@@ -45,6 +45,10 @@ export function chapterRoster(prefix:string,y:number,selected:CharacterId,action
     show(page);
   }
   return entries.map(entry=>entry.bg);
+}
+
+export function chapterOpponent(boss:string,feature:string){
+  return translate(boss)+' · '+translate(feature);
 }
 
 export function chapterCaption(label:Phaser.GameObjects.Text,width:number,maxHeight:number){

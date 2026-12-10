@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import {isEnglish} from '../i18n/language';
 import {GAME_WIDTH as W,GAME_HEIGHT as H,IS_DESKTOP as D,FONT,HEADING_FONT,DEPTH} from '../config';
 import {ItemTooltip} from './ItemTooltip';import {itemTile} from './ItemQuality';import {warPanelTexture} from './HomeCommand';import {lqButton,lqLabelColor,lqPanel,type LqState} from './LacquerKit';
 import {MERCHANT_PRICE,QUALITIES,formatAffix,itemName,SLOTS,itemSlot,SPECIALS,sellPrice,type ItemInstance} from '../data/items';
@@ -236,8 +237,9 @@ export function openMerchantShop(scene:Phaser.Scene,opts:OpenMerchantOptions):()
  const stock=currentMerchantStock(opts.tier,book()??undefined,opts.chapter??1);
  let notice='',closed=false;
  const shop=new MerchantShop(scene,{chapter:()=>opts.chapter??1,stock:()=>stock,wallet:opts.wallet,tactics,onBuyItem:opts.onBuyItem??(item=>addItems([item])),owner:()=>hero,notice:t=>{notice=t;},changed:()=>draw(),sound:opts.sound,tooltipDepth:depth+10});
- const top=py+64,h=D?250:200;
- const draw=()=>{if(closed)return;shop.hideTip();body.removeAll(true);shop.render(body,px+16,top,px+pw-16,h);shop.modeToggle(body,px+pw/2-79,py+16);purse.setText(opts.wallet.name+' '+opts.wallet.get());note.setPosition(D?(px+16+196+px+pw-16)/2:W/2,D?top+h+18:H-210).setWordWrapWidth(D?pw-16-196-32:pw-60,true).setText(notice||shop.hint());};
+ const stackedTabs=isEnglish()&&!D;
+ const top=py+(stackedTabs?100:64),h=D?250:200;
+ const draw=()=>{if(closed)return;shop.hideTip();body.removeAll(true);shop.render(body,px+16,top,px+pw-16,h);shop.modeToggle(body,px+pw/2-79,py+(stackedTabs?58:16));purse.setText(opts.wallet.name+' '+opts.wallet.get());note.setPosition(D?(px+16+196+px+pw-16)/2:W/2,D?top+h+18:H-210).setWordWrapWidth(D?pw-16-196-32:pw-60,true).setText(notice||shop.hint());};
  shop.onArtLoaded=draw;
  const finish=(reason:'leave'|'shutdown')=>{if(closed)return;closed=true;scene.input.keyboard?.off('keydown-ESC',close);scene.events.off('shutdown',onShutdown);shop.destroy();root.destroy();opts.onClose?.(reason);};
  const close=()=>finish('leave'),onShutdown=()=>finish('shutdown');

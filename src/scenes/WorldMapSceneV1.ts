@@ -14,6 +14,7 @@ const CAMPAIGNS={qunxiong:{open:()=>thirdChapterUnlocked(),hint:'通关虎牢关
 import {isChapterTestRun} from '../systems/ChapterProgress';
 import {worldUnlocked} from '../world/WorldStore';
 import Phaser from 'phaser';
+import {isEnglish,translate} from '../i18n/language';
 import {W,H,worldText,worldButton,worldShell,panel,worldAssets,releaseWorldArt} from '../world/WorldUI';
 import {inkPlate,homeCommand} from '../ui/HomeCommand';
 import {lqFloat} from '../ui/LacquerKit';
@@ -134,7 +135,20 @@ export class WorldMapSceneV1 extends Phaser.Scene {
   if(REALM_V2&&this.textures.exists(realm.key+'_player'))nowRealm.push(this.add.image(0,0,realm.key+'_player').setOrigin(0).setDisplaySize(this.mapW,this.mapH).setBlendMode(Phaser.BlendModes.ADD).setName('world-realm-player'));
   this.layer.add(nowRealm);
   if(captured){prevRealm.push(this.add.image(0,0,'realm_prev_fx').setOrigin(0).setDisplaySize(this.mapW,this.mapH).setName('world-realm-prev'));if(REALM_V2&&this.textures.exists('realm_prev_fx_player'))prevRealm.push(this.add.image(0,0,'realm_prev_fx_player').setOrigin(0).setDisplaySize(this.mapW,this.mapH).setBlendMode(Phaser.BlendModes.ADD));this.layer.add(prevRealm);for(const o of nowRealm)o.setAlpha(0);}
-  {const rl=realmLabels(this,realm.labels);if(desktop)for(const t of rl){if(t.name!=='realm-player')t.setAlpha(.22).setScale(.8);else t.setAlpha(.5).setScale(.85);} /* 2026-11-19：势力大字再淡，不和关卡印 / 城牌抢 */ /* 电脑版：势力大字淡一些、小一些，不压关卡印 */this.layer.add(rl);}
+  const realmNames=realmLabels(this,realm.labels);
+  if(isEnglish()){
+   const occupied:Phaser.Geom.Rectangle[]=[];
+   for(const label of [...realmNames].sort((a,b)=>Number(b.name==='realm-player')-Number(a.name==='realm-player'))){
+    const mine=label.name==='realm-player';
+    label.setFontSize(mine?19:16).setAlpha(mine?.52:.24).setStroke('#25190f',2);
+    const bounds=label.getBounds();
+    if(occupied.some(r=>Phaser.Geom.Intersects.RectangleToRectangle(r,bounds)))label.setVisible(false);
+    else occupied.push(bounds);
+   }
+  }else if(desktop)for(const label of realmNames){
+   const mine=label.name==='realm-player';label.setAlpha(mine?.5:.22).setScale(mine?.85:.8);
+  }
+  this.layer.add(realmNames);
   this.buildFog();
   const mask=this.make.graphics({x:0,y:0}).fillStyle(0xffffff).fillRect(this.area.x,this.area.y,this.area.w,this.area.h);
   this.layer.setMask(mask.createGeometryMask());this.events.once('shutdown',()=>mask.destroy());this.mapMask=mask;
@@ -198,12 +212,12 @@ export class WorldMapSceneV1 extends Phaser.Scene {
   this.action=worldButton(this,desktop?cx0+cw/2:W/2,desktop?py:H-36-38,"进入营寨",()=>{if(this.selected.kind==='city'){const c=this.selected.city,alert=!!this.alertFor(c.id);if(!alert&&this.owned.includes(c.id)){this.scene.start('TownScene',{city:c.id});return;}this.openSiege(c,alert);}else if(this.selected.kind==='intel')this.openIntel(this.selected.event);else this.launch(false);},desktop?cw-24:W-100);this.action.image.setName('map-action');this.actionHome={x:this.action.image.x,y:this.action.image.y,w:desktop?cw-24:W-100};
   this.hardBtn=worldButton(this,this.actionHome.x,this.actionHome.y,'乱世难度',()=>this.launch(true),this.actionHome.w);this.hardBtn.image.setName('map-hard').setTint(0xd98a6a);this.hardBtn.text.setColor('#2a0d08');if(desktop){this.inkify(this.action,true);this.inkify(this.hardBtn,false);}
   // 缩放按钮在地图标记之上（关卡印 / 令旗的深度 3–5）
-  for(const b of [worldButton(this,desktop?W-34:W-55,this.area.y+(desktop?26:35),'＋',()=>this.stepTier(1,W/2,(this.area.y+this.viewBottom)/2),desktop?38:48),worldButton(this,desktop?W-34:W-55,this.area.y+(desktop?70:107),'－',()=>this.stepTier(-1,W/2,(this.area.y+this.viewBottom)/2),desktop?38:48)]){b.image.setDepth(8);b.text.setDepth(9);}
+  for(const b of [worldButton(this,desktop?W-34:W-55,this.area.y+(desktop?26:isEnglish()?102:35),'＋',()=>this.stepTier(1,W/2,(this.area.y+this.viewBottom)/2),desktop?38:48),worldButton(this,desktop?W-34:W-55,this.area.y+(desktop?70:isEnglish()?166:107),'－',()=>this.stepTier(-1,W/2,(this.area.y+this.viewBottom)/2),desktop?38:48)]){b.image.setDepth(8);b.text.setDepth(9);}
   // 当前镜头档位小字（＋－ 下方）
-  {const t=worldText(this,desktop?W-34:W-55,this.area.y+(desktop?100:140),'',11,'#efe0b4').setOrigin(.5).setPadding(6,3).setDepth(9).setName('world-zoom-tier');const g=this.add.graphics().setDepth(8);this.tierLabel=t;t.setData('plate',g);this.paintTier();}
+  {const t=worldText(this,desktop?W-34:W-55,this.area.y+(desktop?100:isEnglish()?205:140),'',11,'#efe0b4').setOrigin(.5).setPadding(6,3).setDepth(9).setName('world-zoom-tier');const g=this.add.graphics().setDepth(8);this.tierLabel=t;t.setData('plate',g);this.paintTier();}
   // 年号与时代：点击展开势力图例
   const resRight=desktop?res.getBounds().right+12:0;
-  const era=eraDef(this.era),chipG=this.add.graphics(),chip=worldText(this,desktop?resRight:this.area.x+12,desktop?12:this.area.y+12,`公元${era.year}年 · ${era.name}  ▾`,desktop?13:16,'#f6dc9a').setPadding(desktop?7:12,desktop?5:7).setInteractive({useHandCursor:true}).setName('world-era');
+  const era=eraDef(this.era),chipG=this.add.graphics(),chip=worldText(this,desktop?resRight:this.area.x+12,desktop?12:this.area.y+12,isEnglish()?(desktop?`${era.year} AD · ${translate(era.name)}  ▾`:`${era.year} AD  ▾`):`公元${era.year}年 · ${era.name}  ▾`,desktop?13:16,'#f6dc9a').setPadding(desktop?7:12,desktop?5:7).setInteractive({useHandCursor:true}).setName('world-era');
   chip.on('pointerup',()=>this.toggleLegend());
   // 领地：城池数、每次出征产出、生效特产
   const land=worldText(this,chip.x+chip.width+5,chip.y,`领地 ${this.owned.length}  ▾`,desktop?13:16,'#bff0c8').setPadding(desktop?7:12,desktop?5:7).setInteractive({useHandCursor:true}).setName('world-territory');
@@ -390,8 +404,8 @@ export class WorldMapSceneV1 extends Phaser.Scene {
   CHAPTER_TIMELINE.forEach((c,i)=>{const node=WORLD_NODES.find(x=>this.chapterOf(x)?.id===c.id);if(!node)return;const st=this.nodeState(node) as ChapterState,x=this.area.x+i*(w+gap),done=chapterStagesDone(c.id,s);
    const g=this.add.graphics();this.chips.push({id:c.id,node,g,x,y,w,h,state:st});
    const status=st==='cleared'?(hardChapterCleared(c.id)?'✓ 乱世':'✓ 已平定'):st==='open'?(done?`进行中 ${done}/3`:'可出征'):'未解锁';
-   worldText(this,x+w/2,y+(desktop?13:17),`${c.numeral} ${c.title}`,14,st==='locked'?'#a4a79b':'#f6e3b4').setOrigin(.5).setName(`chapter-chip-title-${c.id}`);
-   worldText(this,x+w/2,y+(desktop?30:39),`${c.year}年 · ${status}`,11,st==='cleared'?'#bfe3a6':st==='open'?'#ffd98a':'#9a9d92').setOrigin(.5).setName(`chapter-chip-status-${c.id}`);
+   worldText(this,x+w/2,y+(desktop?13:17),isEnglish()?String(i+1):`${c.numeral} ${c.title}`,14,st==='locked'?'#a4a79b':'#f6e3b4').setOrigin(.5).setName(`chapter-chip-title-${c.id}`);
+   worldText(this,x+w/2,y+(desktop?30:39),isEnglish()?(st==='cleared'?'✓':st==='open'?(done?`${done}/3`:'▶'):'–'):`${c.year}年 · ${status}`,11,st==='cleared'?'#bfe3a6':st==='open'?'#ffd98a':'#9a9d92').setOrigin(.5).setName(`chapter-chip-status-${c.id}`);
    this.add.rectangle(x+w/2,y+h/2,w,h,0x000000,.001).setInteractive({useHandCursor:true}).setName(`chapter-chip-${c.id}`).setData('state',st).on('pointerup',()=>{this.selected={kind:'node',node};this.centerOn(node);this.refresh();});
   });
  }
@@ -580,7 +594,7 @@ export class WorldMapSceneV1 extends Phaser.Scene {
      if(!this.card){
        const room=this.actionHome.y-this.action.image.displayHeight/2-this.detail.y-6;
        const lines=Math.max(2,Math.floor(room/(this.detail.getTextMetrics().fontSize+this.detail.lineSpacing+2)));
-       if(this.detail.getWrappedText(body).length>lines){
+       if(this.detail.getWrappedText(translate(body)).length>lines){
          title+=' · 详情'; this.detail.setMaxLines(lines);
          this.detailTitle.setInteractive({useHandCursor:true}).on('pointerup',this.openFullIntel,this);
        }
@@ -589,10 +603,10 @@ export class WorldMapSceneV1 extends Phaser.Scene {
     }
    }
   }
-  this.detailTitle.setText(title);this.seal.set(color,glyph);
-  const y=this.detailTitle.y+this.detailTitle.height+4,w=Math.min(this.detailBox.w,Math.max(this.detailTitle.width+60,300));
+  this.detailTitle.setText(title);if(isEnglish())this.detailTitle.setScale(Math.min(1,this.detailBox.w/Math.max(1,this.detailTitle.width)));this.seal.set(color,glyph);
+  const y=this.detailTitle.y+this.detailTitle.displayHeight+4,w=Math.min(this.detailBox.w,Math.max(this.detailTitle.width+60,300));
   this.detailRule.clear().fillStyle(color,1).fillRect(this.detailTitle.x,y,w*.35,2).fillStyle(0xc9a35e,.55).fillRect(this.detailTitle.x+w*.35,y+.5,w*.65,1);
-  this.detail.setText(body);this.detailFull=body;if(this.card){const w=this.detail.getWrappedText(body);this.detailView?.setText(w.length>2?w[0]+'\n'+(w[1].length>=Math.max(...w.map(l=>l.length))-1?w[1].replace(/.$/,'…'):w[1]+' …'):w.join('\n')); /* 第二行本来就短（如「你的城池」）时不吃掉末字，在后面加省略号 */} /* 电脑版小卡两行放不下：第二行以「…」收尾，全文悬停可见 */
+  this.detail.setText(body);this.detailFull=body;if(this.card){const w=this.detail.getWrappedText(translate(body));this.detailView?.setText(w.length>2?w[0]+'\n'+(w[1].length>=Math.max(...w.map(l=>l.length))-1?w[1].replace(/.$/,'…'):w[1]+' …'):w.join('\n')); /* 第二行本来就短（如「你的城池」）时不吃掉末字，在后面加省略号 */} /* 电脑版小卡两行放不下：第二行以「…」收尾，全文悬停可见 */
  }
  private openFullIntel(){if(this.tip)this.hideTip();else this.showTip(this.detailFull,this.detail.x,this.detailTitle.y-2,0);}
  private refresh(){this.refreshInner();this.syncInks();}
@@ -776,7 +790,7 @@ ${city.tier==='large'?'守城大将：'+siegeBossName(city,owner):'占领府衙�
    const root=this.add.container(0,0).setDepth(3).setName(`stage-pin-root-${id}-${n}`).setData('city',pt.city??null),g=this.add.graphics(),r=locked?12:15;
    if(next){const ring=this.add.circle(0,0,r).setStrokeStyle(3,0xffd27a,.9);root.add(ring);this.tweens.add({targets:ring,scale:1.9,alpha:0,duration:1200,repeat:-1,ease:'Sine.easeOut'});}
    const pts=[{x:0,y:-r},{x:r,y:0},{x:0,y:r},{x:-r,y:0}];if(MARKERS_V2){g.destroy();}else g.fillStyle(isDone?0x3a2a12:open?0x5a1a12:0x2a2d28,.95).fillPoints(pts,true).lineStyle(2,isDone?0x9fd18a:open?0xffd27a:0x747a6f,1).strokePoints(pts,true,true);
-   const glyph=worldText(this,0,0,isDone?'捷':open?'战':'锁',locked?11:12,isDone?'#ffe7a8':open?'#ffe2a0':'#e2d6be').setOrigin(.5);
+   const glyph=worldText(this,0,0,isEnglish()?(isDone?'✓':open?'▶':'–'):(isDone?'捷':open?'战':'锁'),locked?11:12,isDone?'#ffe7a8':open?'#ffe2a0':'#e2d6be').setOrigin(.5);
    const sameName=!!pt.city&&(d.name===pt.city||d.name.includes(pt.city)),label=worldText(this,0,24,sameName?d.code:`${d.code} ${d.name}`,12,open?'#fff0cd':'#b6b8aa').setOrigin(.5).setStroke('#142016',3); // 落在同名城上：只写编号，城名由城牌写
    const hit=this.add.circle(0,0,r+6,0x000000,.001).setInteractive({useHandCursor:true}).setName(`stage-pin-${id}-${n}`).setData('state',isDone?'cleared':open?'open':'locked');
    hit.on('pointerup',(pointer:Phaser.Input.Pointer)=>{if(pointer.getDistance()>10*RENDER_SCALE||this.pinching)return;this.selected={kind:'stage',chapter:id,stage:n};this.refresh();});

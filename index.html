@@ -51,6 +51,18 @@
   <body>
     <div id="game"></div>
     <div id="boot-hint">正在进入乱世…</div>
+    <script>
+      // Localize the first paint even while the game bundle is still downloading.
+      let bootLanguage = new URLSearchParams(location.search).get('lang');
+      if (bootLanguage !== 'en' && bootLanguage !== 'zh') {
+        try { bootLanguage = localStorage.getItem('im_language'); } catch {}
+      }
+      if (bootLanguage === 'en') {
+        document.documentElement.lang = 'en';
+        document.title = 'Three Kingdoms: Endless War';
+        document.getElementById('boot-hint').textContent = 'Entering the Three Kingdoms…';
+      }
+    </script>
     <script type="module" src="/src/startup.ts"></script>
   </body>
 </html>

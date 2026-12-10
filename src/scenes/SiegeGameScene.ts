@@ -1,3 +1,4 @@
+import {isEnglish} from '../i18n/language';
 import type {VariantHitContext} from '../systems/SchoolVariantCombat';
 import { DefenseObjectiveUI, type DefenseBrief } from '../ui/DefenseObjectiveUI';
 import { getCharacter } from '../data/characters';
@@ -165,8 +166,10 @@ export function siegeGameSceneClass(Base: typeof GameScene) {
         e.sprite.setTexture('sishui_props_refined', 1).setOrigin(.5, 1).setDisplaySize(126, 126).setAlpha(1);
         this.towers.push({e, life: e.spawnId, shotAt: this.combatNow + 1500 + (x > 0 ? 600 : 0), label: worldText(this, x, -265 - 140, '箭楼', 15, '#ffd28a').setOrigin(.5).setStroke('#1a120b', 4).setDepth(36)});
       }
-      this.goalText = this.add.text(GAME_WIDTH / 2, 78, '', warText(14, '#ffd98a')).setOrigin(.5, 0).setScrollFactor(0).setDepth(DEPTH.hud + 1).setStroke('#1a120b', 4).setName('siege-goal').setAlign('center').setWordWrapWidth(GAME_WIDTH * .5);
-      this.garrisonText = this.add.text(GAME_WIDTH / 2, 100, '', warText(13, '#e8c99a')).setOrigin(.5, 0).setScrollFactor(0).setDepth(DEPTH.hud + 1).setStroke('#1a120b', 4).setName('siege-garrison');
+      const lowerHud = !IS_DESKTOP && isEnglish();
+      const goalY = lowerHud ? GAME_HEIGHT - 318 : 78;
+      this.goalText = this.add.text(GAME_WIDTH / 2, goalY, '', warText(14, '#ffd98a')).setOrigin(.5, 0).setScrollFactor(0).setDepth(DEPTH.hud + 1).setStroke('#1a120b', 4).setName('siege-goal').setAlign('center').setWordWrapWidth(lowerHud ? GAME_WIDTH - 64 : GAME_WIDTH * .5);
+      this.garrisonText = this.add.text(GAME_WIDTH / 2, lowerHud ? goalY + 44 : 100, '', warText(13, '#e8c99a')).setOrigin(.5, 0).setScrollFactor(0).setDepth(DEPTH.hud + 1).setStroke('#1a120b', 4).setName('siege-garrison');
       if (!this.mid) this.time.delayedCall(900, () => { if (!this.over) this.showWaveBanner(t === 'small' ? '拔掉帅旗' : '摧毁箭楼', false, t === 'large' ? '破城门、毁箭楼、败大将，再占领府衙' : '然后占领府衙'); });
     }
     /** 府衙位置（小城在帅旗处，中大城在城门之后）。 */
@@ -286,7 +289,12 @@ export function siegeGameSceneClass(Base: typeof GameScene) {
     private paintGarrison() {
       if (!this.garrison || !this.garrisonText) return; const g = this.garrison, reinforce = this.timerPhase === 'reinforce', left = Math.max(0, Math.ceil(this.limit + (reinforce ? this.timerTier.reinforceSeconds : 0) - this.elapsed));
       // 剩 60 秒起计时变红；援军阶段改为「敌援已至 · 撤军」倒计时
-      this.garrisonText.setText(`守军 ${this.garrisonLeft}/${g.total + g.reinf}${this.garrisonLeft ? '' : ' · 援兵已尽'}　·　${reinforce ? '敌援已至 · 撤军' : '限时'} ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`).setColor(reinforce || left <= SIEGE_TIMER.warnSeconds ? '#ff8a70' : '#e8c99a');
+      const clock = Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
+      const message = isEnglish()
+        ? `Garrison ${this.garrisonLeft}/${g.total + g.reinf}${this.garrisonLeft ? '' : ' · No reinforcements left'} · ${reinforce ? 'Enemy reinforcements · Withdraw in' : 'Time left'} ${clock}`
+        : `守军 ${this.garrisonLeft}/${g.total + g.reinf}${this.garrisonLeft ? '' : ' · 援兵已尽'}　·　${reinforce ? '敌援已至 · 撤军' : '限时'} ${clock}`;
+      if (!IS_DESKTOP && isEnglish() && this.goalText) this.garrisonText.setY(this.goalText.y + this.goalText.height + 4);
+      this.garrisonText.setText(message).setColor(reinforce || left <= SIEGE_TIMER.warnSeconds ? '#ff8a70' : '#e8c99a');
     }
     /** 攻城守军有限：首领以外的兵从守军池出；池空（或本段份额用完）后普通刷兵停止，必刷的兵照出但不给经验 / 掉落。 */
     protected spawnEnemy(kind: EnemyKind, x: number, y: number, hpScale?: number, force = false, override?: Parameters<GameScene['spawnEnemy']>[5]): Enemy | null {

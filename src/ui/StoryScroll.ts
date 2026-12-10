@@ -5,6 +5,7 @@ import { DEPTH, FONT, HEADING_FONT } from '../config';
 import { inkPlate } from './HomeCommand';
 import { lqDivider } from './LacquerKit';
 import { cnPunct } from './StoryBarkCardStyles';
+import { isEnglish, translate } from '../i18n/language';
 import { playIn } from '../systems/Sfx';
 
 /**
@@ -34,6 +35,10 @@ export interface StoryScrollOptions {
 /** 对话排版尺寸（电脑布局，游戏坐标） */
 const DL = { face: 72, pad: 44, gapX: 18, gap: 12, size: 18 } as const; // 2026-11-21 立绘放大、字放大（制作人验收：字小、框里大片空）
 /** 圆形头像贴图（取立绘头肩，裁成圆；缓存为 briefface_<key>） */
+function speakerSeal(name: string): string {
+  return [...(isEnglish() ? translate(name) : name)][0] ?? '';
+}
+
 function roundFace(scene: Phaser.Scene, key: string, size: number): string | undefined {
   if (!scene.textures.exists(key)) return undefined;
   const tk = `briefface_${key}_${size}`; if (scene.textures.exists(tk)) return tk;
@@ -101,7 +106,9 @@ function buildStoryScroll(scene: Phaser.Scene, W: number, H: number, desk: boole
   else trim.lineStyle(2, GOLD, .95).strokeRoundedRect(x0 + 4, y0 + 4, pw - 8, ph - 8, 8).lineStyle(1, GOLD, .45).strokeRoundedRect(x0 + 11, y0 + 11, pw - 22, ph - 22, 5);
   root.add([fade, trim]);
   root.add(text(cx, y0 + bannerH - (desk ? 30 : 38), o.kicker, desk ? (bare ? 18 : 15) : 17, '#f2ddae').setOrigin(.5).setStroke('#0c0805', bare ? 4 : 0));
-  root.add(text(cx, y0 + bannerH + (desk ? 6 : 12), o.title, desk ? (bare ? 40 : 30) : 34, '#f6dc9a', true).setOrigin(.5).setStroke('#2a170b', 6));
+  const headline = text(cx, y0 + bannerH + (desk ? 6 : 12), o.title, desk ? (bare ? 40 : 30) : 34, '#f6dc9a', true).setOrigin(.5).setStroke('#2a170b', 6);
+  if (isEnglish() && headline.width > pw - 44) headline.setScale((pw - 44) / headline.width);
+  root.add(headline);
 
   // 对白区：说话人（描金）+ 台词（自动换行）+ 页码
   const cast = o.lines.some(l => l.portrait || l.seal), col = cast ? (desk ? 150 : 104) : 0;
@@ -116,13 +123,14 @@ function buildStoryScroll(scene: Phaser.Scene, W: number, H: number, desk: boole
   const showFace = (l: StoryLine): void => {
     face.setVisible(false); sealBox.setVisible(false); sealText.setVisible(false);
     if (l.portrait && scene.textures.exists(l.portrait)) {
-      const tex = scene.textures.get(l.portrait).getSourceImage() as { width: number; height: number }, cropH = tex.height * .56, k = faceH / cropH;
+      const tex = scene.textures.get(l.portrait).getSourceImage() as { width: number; height: number }, cropH = tex.height * .56;
+      const k = !desk && isEnglish() ? Math.min(faceH / cropH, (col + 12) / tex.width) : faceH / cropH;
       face.setTexture(l.portrait).setCrop(0, 0, tex.width, cropH).setScale(k).setOrigin(.5, cropH / tex.height).setVisible(true);
     } else if (l.seal) {
       // 没有立绘的说话人：与对话排版同一种印（圆形朱印 + 一个字 + 金圈，2026-11-21 统一）
       const r = desk ? 38 : 32, sy = faceY - faceH * .45;
       sealBox.clear().fillStyle(0x120b06, .9).fillCircle(faceX, sy, r + 2).fillStyle(0x9a2a1a, .95).fillCircle(faceX, sy, r - 3).lineStyle(2.5, GOLD, .95).strokeCircle(faceX, sy, r + 2).lineStyle(1, GOLD_HI, .5).strokeCircle(faceX, sy, r - 2).setVisible(true);
-      sealText.setText([...l.seal][0] ?? '').setFontSize(desk ? 30 : 26).setVisible(true);
+      sealText.setText(speakerSeal(l.who ?? l.seal)).setFontSize(desk ? 30 : 26).setVisible(true);
     }
   };
   if (cast) root.add([face, sealBox, sealText]); else { face.destroy(); sealBox.destroy(); sealText.destroy(); }
@@ -140,7 +148,7 @@ function buildStoryScroll(scene: Phaser.Scene, W: number, H: number, desk: boole
         g.fillStyle(0x000000, .35).fillRoundedRect(lx + 2, ry + 3, pw - DL.pad * 2, rh, 6).fillStyle(0x6e1a12, .95).fillRoundedRect(lx, ry, pw - DL.pad * 2, rh, 6)
           .lineStyle(1.5, GOLD, .9).strokeRoundedRect(lx + 3, ry + 3, pw - DL.pad * 2 - 6, rh - 6, 4)
           .fillStyle(0xf3d48a, .95).fillRoundedRect(lx + 8, ry + rh / 2 - 22, 40, 44, 4).lineStyle(1.5, 0x8a1a10, 1).strokeRoundedRect(lx + 11, ry + rh / 2 - 19, 34, 38, 3);
-        const seal = text(lx + 28, ry + rh / 2, '提\n示', 15, '#8a1a10', true).setOrigin(.5).setAlign('center').setLineSpacing(-3).setShadow(0, 0, '#000', 0);
+        const seal = text(lx + 28, ry + rh / 2, isEnglish() ? 'TIP' : '提\n示', 15, '#8a1a10', true).setOrigin(.5).setAlign('center').setLineSpacing(-3).setShadow(0, 0, '#000', 0);
         const t = text(tx2, ry + rh / 2, cnPunct(l.text), DL.size, '#ffe3b0').setOrigin(0, .5).setWordWrapWidth(dTw, true).setLineSpacing(5).setName(row + '-tip');
         root.add([g, seal, t]);
       } else {
@@ -150,7 +158,7 @@ function buildStoryScroll(scene: Phaser.Scene, W: number, H: number, desk: boole
         root.add(ring);
         const fk = l.portrait ? roundFace(scene, l.portrait, DL.face * 2) : undefined;
         if (fk) root.add(scene.add.image(fcx, fcy, fk).setDisplaySize(DL.face, DL.face).setScrollFactor(0).setName(row + '-face'));
-        else if (l.who || l.seal) { ring.fillStyle(0x9a2a1a, .95).fillCircle(fcx, fcy, DL.face / 2 - 3); root.add(text(fcx, fcy, [...(l.seal ?? l.who ?? '')][0] ?? '', 24, '#fff1dc', true).setOrigin(.5)); }
+        else if (l.who || l.seal) { ring.fillStyle(0x9a2a1a, .95).fillCircle(fcx, fcy, DL.face / 2 - 3); root.add(text(fcx, fcy, speakerSeal(l.who ?? l.seal ?? ''), 24, '#fff1dc', true).setOrigin(.5)); }
         const rg = scene.add.graphics().setScrollFactor(0); rg.lineStyle(2.5, GOLD, .95).strokeCircle(fcx, fcy, DL.face / 2 + 2).lineStyle(1, GOLD_HI, .5).strokeCircle(fcx, fcy, DL.face / 2 - 2); root.add(rg);
         if (!l.who) ring.setVisible(false), rg.setVisible(false);
         const nm = l.who ? text(tx2, ry + 2, l.who, 16, '#f3d48a', true).setStroke('#2a170b', 4).setName(row + '-who') : null;
@@ -168,7 +176,7 @@ function buildStoryScroll(scene: Phaser.Scene, W: number, H: number, desk: boole
   // 电脑版（2026-11-17 UI 审查）：按钮换水墨笔触主按钮，同章节告捷 / 结算
   const inkArt = desk && scene.textures.exists('btn_ink_primary_normal');
   let plate: Phaser.GameObjects.NineSlice | null = null;
-  if (inkArt) label.setColor('#f8e6bf').setStroke('#2a0c06', 3).setLetterSpacing(3);
+  if (inkArt) label.setColor('#f8e6bf').setStroke('#2a0c06', 3).setLetterSpacing(isEnglish() ? 0 : 3);
   const paint = (hi: boolean) => {
     if (inkArt) { plate = inkPlate(scene, plate, cx, by, bw, bh, true, hi ? 'hover' : 'normal'); plate?.setScrollFactor(0); label.setColor(hi ? '#fff3d4' : '#f8e6bf'); return; }
     btn.clear().fillStyle(0x000000, .4).fillRoundedRect(cx - bw / 2 + 2, by - bh / 2 + 4, bw, bh, 8)
@@ -187,6 +195,11 @@ function buildStoryScroll(scene: Phaser.Scene, W: number, H: number, desk: boole
     else {
       who.setText(l.tip ? '提示' : l.who ? l.who + '：' : '').setColor(l.tip ? '#ffb48a' : l.who ? '#f0b48a' : '#b9a57a');
       say.setText(cnPunct(l.text)).setY(ty + (named ? (desk ? 30 : 34) : 0)).setColor(l.tip ? '#ffe3b0' : l.who ? '#eadcbd' : '#cdb88c');
+      if (isEnglish()) {
+        const bottom = reward.y - 17, initial = desk ? (bare ? 21 : 18) : 20;
+        say.setFontSize(initial).setLineSpacing(desk ? 5 : 4);
+        for (let size = initial - 1; say.y + say.height > bottom && size >= 14; size--) say.setFontSize(size);
+      }
       if (cast) showFace(l);
       page.setText(`${i + 1} / ${o.lines.length}`).setVisible(!last);
     }

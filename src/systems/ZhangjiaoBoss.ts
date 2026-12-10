@@ -1,3 +1,5 @@
+import { battleFlash } from './ArtEffects';
+import {fieldPaintFor} from '../ui/FieldPaint';
 import { playSurvivorBossFx } from './SurvivorBossFx';
 import { fixedBossDamage } from '../data/survivorBossBalance';
 import Phaser from 'phaser';
@@ -207,7 +209,7 @@ export class ZhangjiaoBoss {
     if (B.done(now)) {
       const p = this.h.player, safe = this.safe.some(s => Math.hypot(p.x - s.x, p.y - s.y) <= H.safeRadius + p.radius);
       for (let i = 0; i < 4; i++) warnFx(this.h.scene).impact('lightning', cam.x + cam.width * (.15 + .23 * i), cam.y + cam.height * (.3 + .35 * (i % 2)), 110);
-      this.h.scene.cameras.main.flash(180, 230, 220, 140, false); this.h.scene.cameras.main.shake(220, .008);
+      battleFlash(this.h.scene, 180, 0xe6dc8c); this.h.scene.cameras.main.shake(220, .008);
       if (!safe && p.takeDamage(fixedBossDamage(b.def, ZJ.heaven.ultDamage), now)) this.metrics.hits++;
       for (const u of this.h.army.grid.query(p.x, p.y, 900)) if (u.active && !this.safe.some(s => Math.hypot(u.x - s.x, u.y - s.y) <= H.safeRadius)) this.h.army.hurtByBoss(u, fixedBossDamage(b.def, H.ultTroopDamage), now);
       this.h.sfx('bossSummon'); this.safe = []; this.toRecover(now, 1200);
@@ -232,16 +234,9 @@ export class ZhangjiaoBoss {
       if (!p.broken) p.e.sprite.setAlpha(0);
       // 手绘符柱：升起 0–1 → 发光循环 1–2 → 碎裂 3–4 → 残骸 5
       if (p.img) { const a = now - p.born, b = now - p.brokeAt; p.img.setFrame(p.broken ? (b < 360 ? fxFrame(b / 360, 3, 4) : 5) : a < 450 ? fxFrame(a / 450, 0, 1) : 1 + Math.floor(now / 150) % 2); continue; }
-      const h = p.broken ? 18 : 64, x = Math.round(p.x), y = Math.round(p.y);
-      g.fillStyle(0x1a1310, .9).fillRect(x - 12, y - h - 2, 24, h + 4);
-      g.fillStyle(0x6d5a48, 1).fillRect(x - 10, y - h, 20, h);
-      g.fillStyle(0x8c7660, 1).fillRect(x - 10, y - h, 6, h);
-      if (!p.broken) {
-        const glow = .6 + .4 * Math.sin(now / 120 + p.x);
-        g.fillStyle(0xf2c27a, glow).fillRect(x - 6, y - 52, 12, 22);
-        g.fillStyle(0xc0392b, glow).fillRect(x - 2, y - 48, 4, 14);
-        g.fillStyle(0xffe7a8, .5 * glow).fillRect(x - 14, y - 70, 28, 4);
-      } else { g.fillStyle(0x3a2e24, 1).fillRect(x - 14, y - 4, 8, 4).fillRect(x + 6, y - 2, 8, 4); }
+      if(p.broken)fieldPaintFor(g).stamp('chips',p.x,p.y,27,16);
+      else fieldPaintFor(g).stamp('standard',p.x,p.y-30,34,64,0,.92);
+
     }
   }
   private castBar(x: number, y: number, p: number): void {
@@ -261,8 +256,9 @@ export class ZhangjiaoBoss {
     const B = this.beat, G = ZJ.grid, g = this.grid; if (!g) { B.set(null, 'idle', now, 0); return; }
     this.kit.pose(B.phase === 'windup' ? 'rear' : 'cast', B.phase === 'windup' ? prog : 1, dir);
     // 阵格：金色细线（像素 2px），亮格由落雷预警表示
-    this.gfx.lineStyle(2, 0xf2c27a, .35);
-    for (let k = 0; k <= 3; k++) { this.gfx.lineBetween(g.x + k * G.cell, g.y, g.x + k * G.cell, g.y + 3 * G.cell); this.gfx.lineBetween(g.x, g.y + k * G.cell, g.x + 3 * G.cell, g.y + k * G.cell); }
+    for(let col=0;col<=3;col++)for(let row=0;row<=3;row++){
+      fieldPaintFor(this.gfx).stamp('star',g.x+col*G.cell,g.y+row*G.cell,12,12,0,.66);
+    }
     if (B.phase === 'windup') { if (B.done(now)) B.set('grid', 'warn', now, G.warnMs); return; }
     if (B.phase === 'warn') {
       const cells = g.cells[this.wave];
@@ -288,7 +284,7 @@ export class ZhangjiaoBoss {
       this.h.army.hurtArea(pt.x, pt.y, r, troop, now);
       if (square ? Math.abs(p.x - pt.x) <= r && Math.abs(p.y - pt.y) <= r : Math.hypot(p.x - pt.x, p.y - pt.y) <= r + p.radius) hit = true;
     }
-    if (hit && p.takeDamage(dmg, now)) { this.metrics.hits++; this.h.scene.cameras.main.flash(100, 220, 220, 120, false); }
+    if (hit && p.takeDamage(dmg, now)) { this.metrics.hits++; battleFlash(this.h.scene, 100, 0xdcdc78); }
     this.h.scene.cameras.main.shake(120, .004); this.h.sfx('bossSummon');
   }
   /** 举杖时身边旋转的符纸（像素小方块）。 */
@@ -314,7 +310,7 @@ export class ZhangjiaoBoss {
     }
     for (let i = 0; i < 6; i++) {
       const a = now / 260 + i * 1.047, r = 30 + 12 * p, x = Math.round(b.x + Math.cos(a) * r), y = Math.round(b.y - 40 + Math.sin(a) * r * .5);
-      this.gfx.fillStyle(0x1a1310, .8).fillRect(x - 4, y - 6, 8, 12); this.gfx.fillStyle(0xf2c27a, .95).fillRect(x - 3, y - 5, 6, 10); this.gfx.fillStyle(0xc0392b, .9).fillRect(x - 1, y - 3, 2, 6);
+      fieldPaintFor(this.gfx).stamp('star',x,y,11,13,a,.9);
     }
   }
   private summon(now: number): void {

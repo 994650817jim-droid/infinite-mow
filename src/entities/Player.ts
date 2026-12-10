@@ -1,3 +1,4 @@
+import { FIELD_PAINT } from '../ui/FieldPaint';
 import {weiAdvance} from '../data/divineCaocao';
 import type {MythicWarning} from '../data/mythicGauntlet';
 import { SCHOOL_TIER } from '../data/schools';
@@ -49,10 +50,10 @@ export class Player {
   readonly scene: Phaser.Scene;
   readonly sprite: Phaser.GameObjects.Image;
   readonly shadow: Phaser.GameObjects.Image;
-  private readonly commandRing:Phaser.GameObjects.Graphics;
+  private readonly commandRing:Phaser.GameObjects.Image;
   private readonly commandGlow:Phaser.GameObjects.Image;
   private readonly markerLabel: Phaser.GameObjects.Text;
-  private readonly marker: Phaser.GameObjects.Graphics;
+  private readonly marker: Phaser.GameObjects.Image;
 
   hp: number = BALANCE.player.maxHp;
   level = 1;
@@ -67,6 +68,7 @@ export class Player {
   alive = true;
   invulnUntil = 0;
   damageImmune = false;
+  variantGuard?:(damage:number,source?:import('../systems/SchoolVariantCombat').GuardAttack)=>number;
   damageGuard?: (damage:number,now:number)=>number;
   /** 骑马（HeroMount）：受伤先经马挡、移速倍率、骑者抬高的像素。 */
   mountGuard?: (damage:number,now:number)=>number;
@@ -140,14 +142,9 @@ export class Player {
     scene.events.once('shutdown', () => this.gait.destroy());
     this.shadow = scene.add.image(x, y + 16, 'shadow').setDisplaySize(48, 20).setDepth(DEPTH.enemy - 1).setAlpha(0.8);
     this.sprite = scene.add.image(x, y, 'hero_zhaoyun').setDepth(actorDepth(y + 26));
-    this.commandRing=scene.add.graphics().setDepth(DEPTH.enemy-.7);
-    // 主将脚下：暖金色地面柔光 + 两段缓慢旋转的细金弧（取代原先深色/金/青三层椭圆与侧点，减少瞄准圈感）。
-    if(!scene.textures.exists('hero-ground-glow')){const c=document.createElement('canvas');c.width=128;c.height=48;const g=c.getContext('2d')!;g.translate(64,24);g.scale(1,24/64);const r=g.createRadialGradient(0,0,4,0,0,62);r.addColorStop(0,'rgba(255,214,140,0)');r.addColorStop(.55,'rgba(255,206,120,.22)');r.addColorStop(.82,'rgba(240,186,96,.30)');r.addColorStop(1,'rgba(240,186,96,0)');g.fillStyle=r;g.beginPath();g.arc(0,0,64,0,Math.PI*2);g.fill();scene.textures.addCanvas('hero-ground-glow',c);}
-    this.commandGlow=scene.add.image(x,y+21,'hero-ground-glow').setDisplaySize(54,20).setDepth(DEPTH.enemy-.8).setBlendMode(Phaser.BlendModes.ADD).setAlpha(.9);
-    this.marker=scene.add.graphics().setDepth(DEPTH.fx+1);
-    this.marker.fillStyle(0x17251c).fillTriangle(-7,-3,7,-3,0,6)
-      .fillStyle(0xf3e6b0).fillTriangle(-4,-1,4,-1,0,3);
-    this.marker.setPosition(x,y-38);
+    this.commandRing = scene.add.image(x, y + 21, FIELD_PAINT, 'ring').setDisplaySize(50, 18).setDepth(DEPTH.enemy - .7).setTint(0xffdf95);
+    this.commandGlow = scene.add.image(x, y + 21, FIELD_PAINT, 'spin').setDisplaySize(54, 20).setDepth(DEPTH.enemy - .8).setBlendMode(Phaser.BlendModes.ADD);
+    this.marker = scene.add.image(x, y - 38, FIELD_PAINT, 'arrow').setDisplaySize(13, 9).setRotation(Math.PI / 2).setTint(0xffe8b2).setDepth(DEPTH.fx + 1);
     this.markerLabel=scene.add.text(x,y-45,'主将',{fontFamily:FONT,fontSize:'12px',resolution:2,color:'#f3e6b0',stroke:'#16241b',strokeThickness:3}).setOrigin(.5,1).setDepth(DEPTH.hud-1);
     this.applyTextureScale();
   }
@@ -192,7 +189,7 @@ export class Player {
   /** 当前移动输入方向（单位向量，没推摇杆为 0）；被击退 / 冲刺锁定时也照记（七进七出的锚点跟着它走）。 */
   weiWarning?: MythicWarning;
   readonly moveInput = { x: 0, y: 0 };
-  move(dt: number, vx: number, vy: number): void {
+  move(dt: number, vx: number, vy: number, marchPace = 1): void {
     { const il = Math.hypot(vx, vy); this.moveInput.x = il > .001 ? vx / il : 0; this.moveInput.y = il > .001 ? vy / il : 0; }
     // Keep the identification marker above crowds, but let the body pass behind buildings.
     this.sprite.setDepth(actorDepth(this.y + 26) + .002);
@@ -208,7 +205,8 @@ export class Player {
       const ny = vy / len;
       moving = true;
       this.heading.x = nx; this.heading.y = ny;
-      const x=this.x+nx*this.speed*dt, y=this.y+ny*this.speed*dt;
+      const distance=this.speed*dt*marchPace;
+      const x=this.x+nx*distance, y=this.y+ny*distance;
       const held=this.weiWarning && weiAdvance(this.weiWarning,this,{x,y},now/1000);
       this.sprite.setPosition(held?.x??x,held?.y??y);
       // 四方向朝向：左右翻转，上下使用不同行走帧（有素材时）或占位步态
@@ -439,12 +437,13 @@ export class Player {
   rageTakenMul = 1;
   /** 收尾保护：末位首领已倒、捡宝箱结算前不受伤（GameScene.holdVictory 每帧写）。 */
   victoryGuard = false;
-  takeDamage(raw: number, now: number): boolean {
+  takeDamage(raw: number, now: number, source?:import('../systems/SchoolVariantCombat').GuardAttack): boolean {
     if (!this.alive || this.damageImmune || this.victoryGuard || now < this.invulnUntil || this.passive.isInvulnerable(now)) return false; // 马超锦马冲锋中无敌
     if (this.growth.rollDodge()) return false; // 敏捷·游刃：闪避（rollDodge 里掷同一次骰子，星图开着时顺带发反馈信号）
     const afterArmor = Math.max(1, raw - this.stats.armor);
     const unguarded = Math.max(1, Math.round(afterArmor * this.stats.damageTakenMul * this.armyDamageTakenMul * this.formationTakenMul * this.rageTakenMul * this.growth.incomingDamageMultiplier() * this.passive.damageTakenMultiplier(now) * (now < this.propGuardUntil ? this.propGuardMul : 1)));
-    const ridden=this.mountGuard?this.mountGuard(unguarded,now):unguarded;if(ridden<=0)return false;
+    const defended=this.variantGuard?.(unguarded,source)??unguarded;if(defended<=0)return false;
+    const ridden=this.mountGuard?this.mountGuard(defended,now):defended;if(ridden<=0)return false;
     const dmg=Math.max(1,this.damageGuard?.(ridden,now)??ridden);
     (this.scene as unknown as {sfx?:{play(k:string):void}}).sfx?.play('playerHurt');
     const ironRescue=false; // 旧「铁壁 4 件 · 绝境不屈」随流派重做删除（2026-11-19）
@@ -483,9 +482,7 @@ export class Player {
   }
 
   private drawCommandRing(now:number):void{
-    const g=this.commandRing.clear().setPosition(this.x,this.y+21).setVisible(this.alive);if(!this.alive)return;
-    const rx=24,ry=8.5,spin=now/1600;
-    for(const base of[0,Math.PI]){g.lineStyle(2,0xf6dc9a,.9).beginPath();for(let i=0;i<=14;i++){const a=spin+base+(-.7+1.4*i/14);const px=Math.cos(a)*rx,py=Math.sin(a)*ry;if(i===0)g.moveTo(px,py);else g.lineTo(px,py);}g.strokePath();}
+    this.commandRing.setPosition(this.x, this.y + 21).setVisible(this.alive).setAlpha(.68 + .17 * Math.sin(now / 420));
   }
 
   update(now: number, dt: number): void {

@@ -96,11 +96,11 @@ export function xiangfanGameSceneClass(Base: typeof GameScene) {
     protected behindClosedWall(x: number, y: number): { line: number } | null { return this.xfStage === 1 && y < -530 ? { line: -520 } : super.behindClosedWall(x, y); }
     /** W5：樊城城墙封死，曹仁出场点不越过城墙线。 */
     protected bossSpawnPoint(x: number, y: number): { x: number; y: number } { return this.xfStage === 1 ? { x: Math.max(-1200, Math.min(1200, x)), y: Math.max(-470, y) } : { x, y }; }
-    protected spawnAroundPlayer(kind: EnemyKind, force = false): Enemy | null {
-      if (this.breakout) { const p = this.breakout.spawnPoint(kind); return this.spawnEnemy(kind, p.x, p.y, undefined, force); }
-      if (this.flood) { const a = FLOOD.arena, s = Math.floor(Math.random() * 4), t = Math.random(); const x = s === 0 ? a.left + 40 : s === 1 ? a.right - 40 : a.left + 40 + t * (a.right - a.left - 80), y = s === 2 ? a.top + 40 : s === 3 ? a.bottom - 40 : a.top + 40 + t * (a.bottom - a.top - 80); return this.spawnEnemy(kind, x, y, undefined, force); }
-      if (this.xfStage === 1) { const p = this.player, r = Math.random(); const x = Math.max(-1240, Math.min(1240, p.x + (Math.random() - .5) * 1100)), y = Math.max(-470, r < .55 ? -470 : p.y + (Math.random() < .5 ? -1 : 1) * 420); /* W5：城墙封死后城里出不来，刷兵点不越过城墙线、不出侧墙 */ return this.spawnEnemy(kind, x, Math.min(y, p.y + 500, 1440), undefined, force); }
-      return super.spawnAroundPlayer(kind, force);
+    protected spawnAroundPlayer(kind: EnemyKind, force = false, fieldWave = false): Enemy | null {
+      if (this.breakout) { const p = this.breakout.spawnPoint(kind); return this.spawnRegularAt(kind, p.x, p.y, force, fieldWave); }
+      if (this.flood) { const a = FLOOD.arena, s = Math.floor(Math.random() * 4), t = Math.random(); const x = s === 0 ? a.left + 40 : s === 1 ? a.right - 40 : a.left + 40 + t * (a.right - a.left - 80), y = s === 2 ? a.top + 40 : s === 3 ? a.bottom - 40 : a.top + 40 + t * (a.bottom - a.top - 80); return this.spawnRegularAt(kind, x, y, force, fieldWave); }
+      if (this.xfStage === 1) { const p = this.player, r = Math.random(); const x = Math.max(-1240, Math.min(1240, p.x + (Math.random() - .5) * 1100)), y = Math.max(-470, r < .55 ? -470 : p.y + (Math.random() < .5 ? -1 : 1) * 420); /* W5：城墙封死后城里出不来，刷兵点不越过城墙线、不出侧墙 */ return this.spawnRegularAt(kind, x, Math.min(y, p.y + 500, 1440), force, fieldWave); }
+      return super.spawnAroundPlayer(kind, force, fieldWave);
     }
     /** 洪水里的敌人自身移动变慢。 */
     protected advanceEnemy(enemy: Enemy, nx: number, ny: number, dt: number) { const m = this.flood?.enemyMoveMul(enemy) ?? 1; super.advanceEnemy(enemy, nx * m, ny * m, dt); }

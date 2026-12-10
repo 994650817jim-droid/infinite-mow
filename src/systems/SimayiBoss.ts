@@ -31,7 +31,7 @@ export class SimayiBoss extends ArcBossV2<Move> {
   private fortLife = new Map<Enemy, number>();
   fortUp(f: Enemy): boolean { return f.active && this.fortLife.get(f) === f.spawnId; }
   private volleyAt = 0; private ambushAt = 0; private meteorAt = 0; private order = 0;
-  private feintFrom = { x: 0, y: 0 }; private night?: Phaser.GameObjects.Rectangle;
+  private feintFrom = { x: 0, y: 0 }; private night?: Phaser.GameObjects.Image;
   readonly metrics = { volleys: 0, ambush: 0, surround: 0, feint: 0, thunder: 0, meteors: 0, fortsDown: 0 };
   readonly debug: BossDebug = {
     moves: ['调兵合围', '假退诱敌', '落雷阵'],
@@ -118,8 +118,8 @@ export class SimayiBoss extends ArcBossV2<Move> {
     this.phase = 'omen'; this.meteorAt = now + 1500;
     this.kit.phaseShift(now, '天象异变', '将星坠落 · 陨星砸向战场', 0x1a2a5a, .12);
     const s = this.h.scene, cam = s.cameras.main;
-    this.night = s.add.rectangle(cam.width / 2, cam.height / 2, cam.width * 3, cam.height * 3, 0x0a1430, 0).setScrollFactor(0).setDepth(DEPTH.fx + 2).setName('simayi-night');
-    s.tweens.add({ targets: this.night, fillAlpha: .42, duration: 1600 });
+    this.night = s.add.image(cam.width / 2, cam.height / 2, 'ink_paper').setDisplaySize(cam.width * 3, cam.height * 3).setTint(0x0a1430).setAlpha(0).setScrollFactor(0).setDepth(DEPTH.fx + 2).setName('simayi-night');
+    s.tweens.add({ targets: this.night, alpha: .42, duration: 1600 });
   }
 
   // ---------- ② 出营决战 ----------

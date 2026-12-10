@@ -7,6 +7,7 @@ function base(): Promise<typeof GameScene> {
 }
 export function lazyBattleScenes(): SceneClass[] {
  const scenes: SceneClass[] = [lazyScene('GameScene', base)];
+ scenes.push(lazyScene('WarbandDrillScene', () => import('../scenes/WarbandDrillScene').then(m=>m.WarbandDrillScene)));
  scenes.push(lazyScene('ThirdGameScene', async () => {
   const BattleScene = await base();
   const {thirdGameSceneClass} = await import('../scenes/ThirdGameScene');

@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { DEPTH, FONT, GAME_WIDTH } from '../config';
 import { MAP_ICONS, MAP_ICONS_FILES } from './PaintedMap';
 import type { PhaseKind, PhasePlan } from '../data/stagePhases';
+import { isEnglish } from '../i18n/language';
 
 /**
  * 顶部「战况」线（wave-progression-redesign.md §2.1a，2026-11-19 用户批准）：不显示「第 x/5 波」，
@@ -11,6 +12,7 @@ import type { PhaseKind, PhasePlan } from '../data/stagePhases';
  */
 const ICON: Record<PhaseKind, string> = { vanguard: 'enemy', elite: 'elite', event: 'supply', lieutenant: 'banner', surge: 'enemy', boss: 'seal' };
 const GLYPH: Record<PhaseKind, string> = { vanguard: '先', elite: '精', event: '伏', lieutenant: '将', surge: '军', boss: '帅' };
+const INITIAL: Record<PhaseKind, string> = { vanguard: 'V', elite: 'E', event: '!', lieutenant: 'L', surge: 'H', boss: 'B' };
 const KIND_NAME: Record<PhaseKind, string> = { vanguard: '先锋', elite: '精锐', event: '事件', lieutenant: '副将', surge: '大军', boss: '首领' };
 
 /** 顶部细带：高度、线的位置（地图像素，屏幕坐标）。场景按 BattleTrack.HEIGHT 把计时器 / 关名往下挪。 */
@@ -43,7 +45,7 @@ export class BattleTrack {
       const seal = scene.add.container(x, L).setName('track-' + p.kind);
       const g = scene.add.graphics(); const r = p.kind === 'boss' ? 8 : 7;
       g.fillStyle(p.kind === 'boss' ? 0x8a1a10 : 0x2a1f14, 1).fillCircle(0, 0, r).lineStyle(1.5, p.kind === 'boss' ? 0xf0c070 : 0xc9a86a, 1).strokeCircle(0, 0, r);
-      const t = scene.add.text(0, 0, GLYPH[p.kind], { fontFamily: FONT, fontSize: p.kind === 'boss' ? '12px' : '10px', color: p.kind === 'boss' ? '#ffe2a8' : '#e8d3a6', resolution: 2 }).setOrigin(.5);
+      const t = scene.add.text(0, 0, isEnglish() ? INITIAL[p.kind] : GLYPH[p.kind], { fontFamily: FONT, fontSize: p.kind === 'boss' ? '12px' : '10px', color: p.kind === 'boss' ? '#ffe2a8' : '#e8d3a6', resolution: 2 }).setOrigin(.5);
       seal.add([g, t]); this.root.add(seal);
       this.icons.push({ seal, x, kind: p.kind });
     }
@@ -58,6 +60,12 @@ export class BattleTrack {
   }
 
   /** 古舆图图标（和战场舆图同一张图集）：载入后盖在印章上；没载入前先用印章字。 */
+  reposition():void {
+    this.icons.forEach((icon,i)=>{
+      icon.x=-this.w/2+this.w*Math.min(1,this.plan.phases[i].start/Math.max(1,this.plan.bossAt));
+      icon.seal.setX(icon.x);
+    });
+  }
   private loadIcons(): void {
     const s = this.scene, put = () => {
       if (!this.root.active || !s.textures.exists(MAP_ICONS)) return;
@@ -66,7 +74,7 @@ export class BattleTrack {
         const sz = ic.kind === 'boss' ? 20 : 16;
         ic.img = s.add.image(0, 0, MAP_ICONS, ICON[ic.kind]).setDisplaySize(sz, sz);
         ic.seal.removeAll(true); ic.seal.add(ic.img);
-        if (ic.kind === 'boss') ic.seal.add(s.add.text(0, 1, '帅', { fontFamily: FONT, fontSize: '11px', color: '#9a1a10', resolution: 2 }).setOrigin(.5));
+        if (ic.kind === 'boss') ic.seal.add(s.add.text(0, 1, isEnglish() ? INITIAL.boss : GLYPH.boss, { fontFamily: FONT, fontSize: '11px', color: '#9a1a10', resolution: 2 }).setOrigin(.5));
       }
       if (this.cur >= 0) this.paintStates();
     };

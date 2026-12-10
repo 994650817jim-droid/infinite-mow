@@ -1,12 +1,13 @@
 import Phaser from 'phaser';
 import { DEPTH, FONT, GAME_HEIGHT, GAME_WIDTH } from '../config';
+import { FIELD_PAINT } from './FieldPaint';
 
 /** 一个屏边目标：世界坐标 + 简短名字（「冲车」「箭楼」「城门」…）。 */
 export interface GuideTarget { key: string; x: number; y: number; label: string }
 
 /**
  * 屏边目标指示（2026-11-21 总制作人：攻城战屏边只有回血点的青绿箭头，冲车 / 城门 / 箭楼不在屏内时不知道往哪走）。
- * 目标在屏外时，沿屏幕边缘放一枚金圈朱色箭头 + 名字 · 距离（和回血点的青绿圈区分开）；目标在屏内时不显示。
+ * 目标在屏外时，沿屏幕边缘显示朱旗、指向目标的箭矢、名字和距离。
  * 顶部留出目标文字区（上沿 150），左上让开主将状态框，右侧让开 HUD 按钮列。
  */
 export class EdgeGuide {
@@ -14,9 +15,11 @@ export class EdgeGuide {
   constructor(private readonly scene: Phaser.Scene) {}
 
   private make(): Phaser.GameObjects.Container {
-    const s = this.scene, g = s.add.graphics().setName('eg-g');
+    const s = this.scene;
+    const flag = s.add.image(0, 0, FIELD_PAINT, 'standard').setDisplaySize(22, 32);
+    const arrow = s.add.image(0, 0, FIELD_PAINT, 'arrow').setDisplaySize(27, 8).setName('eg-arrow');
     const t = s.add.text(0, 0, '', { fontFamily: FONT, fontSize: '12px', color: '#ffe2a0', resolution: 2, stroke: '#1a0e06', strokeThickness: 4 }).setOrigin(.5).setName('eg-text');
-    return s.add.container(0, 0, [g, t]).setScrollFactor(0).setDepth(DEPTH.hud + 1).setName('edge-guide').setVisible(false);
+    return s.add.container(0, 0, [flag, arrow, t]).setScrollFactor(0).setDepth(DEPTH.hud + 1).setName('edge-guide').setVisible(false);
   }
 
   /** 每帧：targets 为当前要指的目标（没有就全部收起）；player 用来算距离；show=false 时全部收起（弹窗 / 结算）。 */
@@ -37,10 +40,7 @@ export class EdgeGuide {
     let ax = cx + dx * t; const ay = cy + dy * t;
     if (ax < 260 && ay < 270) ax = 260; // 左上角主将状态框 / 被动栏
     c.setPosition(ax, ay).setVisible(true);
-    const g = c.getByName('eg-g') as Phaser.GameObjects.Graphics;
-    g.clear().fillStyle(0x1a0e06, .7).fillCircle(0, 0, 15).lineStyle(2, 0xf0c860, .95).strokeCircle(0, 0, 15)
-      .fillStyle(0xd8462a, 1).fillTriangle(dx * 25, dy * 25, Math.cos(a + 2.6) * 10 + dx * 17, Math.sin(a + 2.6) * 10 + dy * 17, Math.cos(a - 2.6) * 10 + dx * 17, Math.sin(a - 2.6) * 10 + dy * 17)
-      .fillStyle(0xf0c860, 1).fillCircle(0, 0, 4);
+    (c.getByName('eg-arrow') as Phaser.GameObjects.Image).setPosition(dx * 20, dy * 20).setRotation(a);
     const d = Math.round(Math.hypot(tg.x - player.x, tg.y - player.y));
     (c.getByName('eg-text') as Phaser.GameObjects.Text).setText(`${tg.label} · ${d}`).setPosition(-dx * 50, -dy * 28 + (Math.abs(dy) < .5 ? 24 : 0));
   }

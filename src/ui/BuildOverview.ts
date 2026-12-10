@@ -6,7 +6,8 @@ import { FONT, HEADING_FONT } from '../config';
 import type { RunGrowth } from '../systems/RunGrowth';
 import { MARTIALS, type MasteryId } from '../systems/RunGrowth';
 import { ATTRIBUTE_IDS, ATTRIBUTE_INFO, primaryAttribute, type AttributeId } from '../data/attributes';
-import { TACTICS, TREASURES, TAG_NAMES, tacticDescription, tacticSchool, tacticGeneral, type BuildTag, type TacticId, type TreasureId } from '../data/builds';
+import { VARIANTS } from '../data/buildVariants';
+import { BuildState, TACTICS, TREASURES, TAG_NAMES, tacticDescription, tacticSchool, tacticGeneral, type BuildTag, type TacticId, type TreasureId } from '../data/builds';
 import { SCHOOLS, SCHOOL_IDS, TIER_STEPS, tierOf } from '../data/schools';
 import { COMBOS, COMBO_AT, activeCombos } from '../data/schoolCombos';
 import { getCharacter } from '../data/characters';
@@ -49,6 +50,7 @@ export interface BuildOverviewOpts {
   tokenSlots: number;
   tooltip: ItemTooltip;
   /** 部曲训练（行营才有）。 */
+  temporary?:readonly string[];
   training?: { hp: number; attack: number; armor: number };
   /**
    * 重整构筑入口（用户 2026-11-19「重整构筑可以在查看构造哪里修改」）：行营休整打开时给 onClick（「重整构筑 · N 军粮」，有没选完的重选时「继续重选 · 剩 N」）；
@@ -192,25 +194,26 @@ export function drawBuildOverview(o: BuildOverviewOpts): void {
   {
     frame(M.x, M.y, M.w, M.h);
     const learned = (Object.keys(b.tactics) as TacticId[]).filter(id => b.level(id) > 0 && !tacticGeneral(id)), general = (Object.keys(b.tactics) as TacticId[]).filter(id => b.level(id) > 0 && tacticGeneral(id)), pad = 10;
-    text(M.x + pad, M.y + 7, `战法  ${learned.length} / 6`, 15, '#f6dc9a', true).setName(P + '-tactic-count');
-    const cols = 3, cg = 8, cw = (M.w - pad * 2 - cg * (cols - 1)) / cols, ch = D ? Math.min(74, (M.h - 120) / 2) : 72, gy = M.y + 30;
-    for (let i = 0; i < 6; i++) {
+    text(M.x + pad, M.y + 7, `战法  ${learned.length} / ${BuildState.slotCap}`, 15, '#f6dc9a', true).setName(P + '-tactic-count');
+    const cols = Math.ceil(BuildState.slotCap / 2), cg = 8, cw = (M.w - pad * 2 - cg * (cols - 1)) / cols, ch = D ? Math.min(74, (M.h - 120) / 2) : 72, gy = M.y + 30;
+    for (let i = 0; i < BuildState.slotCap; i++) {
       const cx = M.x + pad + (i % cols) * (cw + cg), cy = gy + Math.floor(i / cols) * (ch + cg), id = learned[i];
       if (!id) {
         dashed(cx, cy, cw, ch);
         text(cx + cw / 2, cy + ch / 2 - 8, '空', 13, '#7a6a4c', true).setOrigin(.5);
         text(cx + cw / 2, cy + ch / 2 + 10, '升级 / 商人处获得', 10, '#7a6a4c').setOrigin(.5);
-        hot(cx, cy, cw, ch, P + '-tactic-' + i, () => ({ title: '空战法格', sub: `已学 ${learned.length} / 6`, body: '武将升级时的三选一、或行营的军需商人处可学战法。最多学 6 种，每种可升到 3 级；每升一级本派「势」+1，2 / 4 / 6 势各解锁一档（6 势觉醒）。', color: 0x7a6a4c }));
+        hot(cx, cy, cw, ch, P + '-tactic-' + i, () => ({ title: '空战法格', sub: `已学 ${learned.length} / ${BuildState.slotCap}`, body: '武将升级时的三选一、或行营的军需商人处可学战法。战法升至三级获得完整效果，之后可精研以增加本派「势」，2 / 4 / 6 势各解锁一档（6 势觉醒）。', color: 0x7a6a4c }));
         continue;
       }
-      const t = TACTICS[id], sc = tacticSchool(id) ?? 'warrior', st = TAG_STYLE[sc], lv = b.level(id);
+      const t = TACTICS[id], sc = tacticSchool(id) ?? 'warrior', st = TAG_STYLE[sc], lv = b.level(id), rank=b.rank(id);
+      const variant=b.variantsEnabled?b.activeVariants().map(key=>VARIANTS[key]).find(v=>v.parent===id):undefined;
       frame(cx, cy, cw, ch, st.color, .9);
       g0.fillStyle(st.color, .95).fillTriangle(cx + 3, cy + 3, cx + 24, cy + 3, cx + 3, cy + 24);
       text(cx + 6, cy + 3, SCHOOLS[sc].short, 10, '#120904', true);
       icon(cx + cw / 2, cy + 22, 'build_icon_' + id, 30);
-      text(cx + cw / 2, cy + ch - 30, t.name, 13, '#f0e2c0', true).setOrigin(.5, 0).setName(P + '-tactic-name-' + i);
-      text(cx + cw / 2, cy + ch - 15, dots(lv, 3), 11, st.css).setOrigin(.5, 0).setName(P + '-tactic-lv-' + i);
-      hot(cx, cy, cw, ch, P + '-tactic-' + i, () => ({ title: t.name, sub: `〔${TAG_NAMES[sc]}〕战法 · Lv.${lv}/3 · 本派势 +${lv}`, body: tacticDescription(id, lv) + (lv < 3 ? `\n下一级：${tacticDescription(id, lv + 1)}` : ''), color: st.color, icon: 'build_icon_' + id }));
+      text(cx + cw / 2, cy + ch - 30, variant?.name.split(' · ').at(-1) ?? t.name, 13, '#f0e2c0', true).setOrigin(.5, 0).setName(P + '-tactic-name-' + i);
+      text(cx + cw / 2, cy + ch - 15, rank>3?'精研 '+rank:dots(lv, 3), 11, st.css).setOrigin(.5, 0).setName(P + '-tactic-lv-' + i);
+      hot(cx, cy, cw, ch, P + '-tactic-' + i, () => ({ title: variant?.name ?? t.name, sub: `〔${TAG_NAMES[sc]}〕${variant?'变式':'原式'} · ${rank} 重 · 本派势 +${rank}`, body: (variant?.desc ?? tacticDescription(id, lv)) + (lv < 3 ? `\n下一级：${tacticDescription(id, lv + 1)}` : ''), color: st.color, icon: 'build_icon_' + id }));
     }
     // 基础成长（卸力 / 以战养战：不占战法格、不算流派）
     // 重整构筑入口（战法栏标题右侧）：行营里是漆金按钮，战斗中只写一行提示
@@ -233,7 +236,12 @@ export function drawBuildOverview(o: BuildOverviewOpts): void {
     }
     // 信物格（穿戴的信物）+ 宝物（由信物注入的机制）
     let y = gy + 2 * ch + cg + 8;
-    text(M.x + pad, y, '信物', 13, '#f6dc9a', true); y += 20;
+    text(M.x + pad, y, '信物', 13, '#f6dc9a', true);
+    if(b.variantsEnabled){
+      const buffs=o.temporary??[], cap=text(M.x+M.w-pad,y,'本关加成 '+buffs.length+' ›',13,'#dfc497').setOrigin(1,0);
+      hot(cap.x-cap.width-5,y-4,cap.width+10,24,P+'-temporary',()=>({title:'本关加成',sub:'换关时清除',body:buffs.join('\n')||'本关尚未取得临时加成',color:GOLD}));
+    }
+    y += 20;
     const ts = 40, tg = 8;
     for (let i = 0; i < Math.max(1, o.tokenSlots); i++) {
       const tx = M.x + pad + i * (ts + tg), item = o.tokens[i];

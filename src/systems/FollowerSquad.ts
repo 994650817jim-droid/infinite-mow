@@ -1,3 +1,5 @@
+import { CORD_STEPS, FORTUNE_CORD } from '../ui/FortuneGroundArt';
+import {fieldPaintFor} from '../ui/FieldPaint';
 import type { FormationFollowerHooks } from './FormationRuntime';
 import Phaser from 'phaser';
 import { heroAttrs, heroLevel, type HeroKey } from './HeroProgress';
@@ -107,7 +109,7 @@ export class Follower {
   weaponRun: ((dt: number, now: number) => void) | null = null; weaponLevel = 1; weaponDamageMul = 1; weaponCooldownMul = 1;
   /** 名将随行自己的天赋被动（战斗场景建本命武器时挂上；按 FOLLOW.passiveScale 折算）。 */
   passive: CharacterPassives | null = null;
-  readonly sprite: Phaser.GameObjects.Image; readonly shadow: Phaser.GameObjects.Ellipse; readonly label: Phaser.GameObjects.Text; readonly bar: Phaser.GameObjects.Graphics;
+  readonly sprite: Phaser.GameObjects.Image; readonly shadow: Phaser.GameObjects.Image; readonly label: Phaser.GameObjects.Text; readonly bar: Phaser.GameObjects.Graphics;
   readonly sheet: string; readonly template: FollowerTemplate; readonly damage: number; readonly speedMul: number; readonly haste: number; readonly gear: GearStats; level: number;
   constructor(readonly scene: Phaser.Scene, readonly recruit: Recruit, x: number, y: number, leaderLevelHp: number) {
     this.template = recruit.template;
@@ -136,7 +138,7 @@ export class Follower {
       this.weaponCooldownMul = FOLLOW.heroCooldownMul / this.haste;
     }
     this.cooldown = .3 + Math.random() * .4;
-    this.shadow = scene.add.ellipse(x, y + 2, 34, 12, 0x000000, .28).setDepth(DEPTH.player - 2);
+    this.shadow = scene.add.image(x, y + 2, 'shadow').setDisplaySize(34, 12).setAlpha(.28).setDepth(DEPTH.player - 2);
     this.sprite = scene.add.image(x, y, visualTextureKey(scene, this.sheet), 'down_0').setOrigin(.5, .86).setDepth(DEPTH.player - 1);
     const fh = this.sprite.frame.height || 96; this.sprite.setScale(70 / fh);
     if (!hero && this.sheet === 'hero_walk_sheet') this.sprite.setTint(QUALITIES[recruit.quality].color);
@@ -168,7 +170,7 @@ export class Follower {
       else { frames = set[kind]; mirror = dir === 'left'; }
     } else if (!hero && kind === 'attack') {
       key = TROOP_ATTACK[this.template]; if (!this.scene.textures.exists(key)) return false;
-      if (this.template === 'strategist') frames = [0, 1, 2, 3].map(i => `${dir}_${i}`);
+      if (this.template === 'strategist' || isV2Texture(key)) frames = [0, 1, 2, 3].map(i => `${dir}_${i}`);
       else if (this.template === 'bow') { frames = ['atk_right_0', 'atk_right_1']; mirror = dir === 'left'; }
       else frames = [`atk_${dir}_0`, `atk_${dir}_1`];
     }
@@ -209,7 +211,7 @@ export class FollowerSquad {
   /** 统计（测试 / 平衡用）。 */
   readonly stats = { damage: 0, hits: 0, teleports: 0, downs: 0, revives: 0, maxDist: 0, recalls: 0, recallTeleports: 0 };
   /** 救援界面：主将头顶环形读条与「救援」字样、屏幕外方向箭头（都在世界坐标里画，箭头贴可见范围边缘）。 */
-  private readonly rescueGfx: Phaser.GameObjects.Graphics; private readonly rescueText: Phaser.GameObjects.Text; private readonly hud: Phaser.GameObjects.Graphics;
+  private readonly rescueRing: Phaser.GameObjects.Image; private readonly rescueText: Phaser.GameObjects.Text; private readonly hud: Phaser.GameObjects.Graphics;
   /** 当前吃主将全局伤害加成的倍率（本命武器结算时用）。 */
   share = 1;
   /** 当前是否出击（读部曲指令）。 */
@@ -248,7 +250,7 @@ export class FollowerSquad {
   private vx = 0; private vy = 0;
   constructor(private readonly scene: Phaser.Scene, private readonly player: Player, recruits: Recruit[], private readonly query: Query, private readonly hit: Hit, private readonly leaderDamage: () => number) {
     this.gfx = scene.add.graphics().setDepth(DEPTH.fx);
-    this.rescueGfx = scene.add.graphics().setDepth(DEPTH.player + 3).setName('follower-rescue-ring');
+    this.rescueRing = scene.add.image(0, 0, FORTUNE_CORD, 0).setDisplaySize(46, 46).setVisible(false).setDepth(DEPTH.player + 3).setName('follower-rescue-ring');
     this.rescueText = scene.add.text(0, 0, '', { fontFamily: FONT, fontSize: '14px', color: '#ffe3a0', resolution: 2 }).setOrigin(.5).setDepth(DEPTH.player + 3).setStroke('#2a1408', 4).setVisible(false).setName('follower-rescue-text');
     this.hud = scene.add.graphics().setDepth(DEPTH.player + 40).setName('follower-rescue-arrows');
     const n = recruits.length;
@@ -358,7 +360,7 @@ export class FollowerSquad {
   }
   /** 救援界面：主将头顶环形读条 +「救援」、倒地者头上「救」字、屏幕外方向箭头。 */
   private drawRescue(now: number): void {
-    const g = this.rescueGfx, hud = this.hud, p = this.player; g.clear(); hud.clear();
+    const hud = this.hud, p = this.player; this.rescueRing.setVisible(false); hud.clear();
     let best: Follower | null = null;
     for (const f of this.members) {
       if (!f.downed) continue;
@@ -373,17 +375,15 @@ export class FollowerSquad {
         const cx = v.x + v.width / 2, cy = v.y + v.height / 2, a = Math.atan2(f.y - cy, f.x - cx);
         const m = 34, tx = Math.cos(a), ty = Math.sin(a), s = Math.min((v.width / 2 - m) / Math.max(1e-6, Math.abs(tx)), (v.height / 2 - m) / Math.max(1e-6, Math.abs(ty)));
         const ax = cx + tx * s, ay = cy + ty * s;
-        hud.fillStyle(0xb8322a, .95).fillCircle(ax, ay, 15).lineStyle(2, 0xffe3a0, 1).strokeCircle(ax, ay, 15);
-        hud.fillStyle(0xffe3a0, 1).fillTriangle(ax + tx * 26, ay + ty * 26, ax + tx * 14 - ty * 9, ay + ty * 14 + tx * 9, ax + tx * 14 + ty * 9, ay + ty * 14 - tx * 9);
+        fieldPaintFor(hud).stamp('shield', ax, ay, 32, 32, 0, .95, 0xf79376);
+        fieldPaintFor(hud).stamp('arrow', ax + tx * 19, ay + ty * 19, 20, 10, a, 1, 0xffe3a0);
         if (!f.arrowText) f.arrowText = this.scene.add.text(0, 0, '救', { fontFamily: FONT, fontSize: '14px', color: '#fff2c8', resolution: 2 }).setOrigin(.5).setDepth(DEPTH.player + 41).setName('follower-down-arrow');
         f.arrowText.setVisible(true).setPosition(ax, ay);
       } else f.arrowText?.setVisible(false);
     }
     if (best) {
       const x = p.x, y = p.y - 100, r = 17, k = Math.min(1, best.reviveProgress / (FOLLOW.reviveSec * (this.player.growth.followerRevive()?.secMul ?? 1)));
-      g.fillStyle(0x140c06, .7).fillCircle(x, y, r + 4);
-      g.lineStyle(5, 0x3a2a1c, 1).strokeCircle(x, y, r);
-      g.lineStyle(5, 0xffcf5a, 1).beginPath(); g.arc(x, y, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * k); g.strokePath();
+      this.rescueRing.setPosition(x, y).setFrame(Math.floor(CORD_STEPS * k)).setVisible(true);
       this.rescueText.setVisible(true).setPosition(x, y - r - 16).setText(`救援 ${best.recruit.name.replace(/（.*）/, '')}`);
     } else this.rescueText.setVisible(false);
   }
@@ -626,7 +626,7 @@ export class FollowerSquad {
       if (fx.kind === 'spear-thrust') { const len = Math.hypot(fx.tx - fx.x, fx.ty - fx.y) || 1; this.paint(fx, 'thrust', fx.x + (fx.tx - fx.x) * (.35 + .25 * k), fx.y - 14 + (fx.ty - fx.y) * (.35 + .25 * k), k, fx.angle, len / 150, len / 150 * 64 / 384 * 1.6); continue; }
       if (fx.kind === 'heal') { this.paint(fx, 'heal', fx.x, fx.y - 22, k, 0); continue; }
       if (fx.kind === 'block') { this.paint(fx, 'block', fx.x, fx.y - 24, k, fx.angle); continue; }
-      if (fx.kind === 'puff') { if (!this.paint(fx, 'puff', fx.x, fx.y, k, 0)) { g.lineStyle(4, 0xe8f2ff, .8 * (1 - k)); g.strokeCircle(fx.x, fx.y, 20 + 20 * k); } continue; }
+      if (fx.kind === 'puff') { if (!this.paint(fx, 'puff', fx.x, fx.y, k, 0)) { fieldPaintFor(g).stamp('chips',fx.x,fx.y,40+30*k,24+16*k,0,.8*(1-k)); } continue; }
       if (fx.kind === 'spear' && this.paint(fx, 'spear', fx.x + Math.cos(fx.angle) * 20, fx.y - 14 + Math.sin(fx.angle) * 20, k, fx.angle)) continue;
       if (fx.kind === 'blade' && this.paint(fx, 'blade', fx.x + Math.cos(fx.angle) * 30, fx.y - 16 + Math.sin(fx.angle) * 30, k, fx.angle)) continue;
       if (fx.kind === 'arrow' && this.scene.textures.exists('arrow')) {
@@ -636,11 +636,18 @@ export class FollowerSquad {
       }
       if (fx.kind === 'strategist') { const pre = fx.hitAt !== undefined, kk = pre ? (now - fx.at) / Math.max(1, (fx.hitAt ?? now) - fx.at) : (now - ((fx.until - fx.at) * .52 + fx.at)) / ((fx.until - fx.at) * .48);
         if (this.paint(fx, pre ? 'gather' : 'fire', fx.tx, pre ? fx.ty : fx.ty - 18, Math.max(0, Math.min(.999, kk)), 0, 1, pre ? .62 : 1)) continue; }
-      if (fx.kind === 'spear') { g.lineStyle(4, 0xe8f2ff, .8 * (1 - k)); g.beginPath(); g.arc(fx.x, fx.y - 16, TEMPLATES.spear.range * (.6 + .4 * k), fx.angle - 2.4 * k - .6, fx.angle + .6); g.strokePath(); }
-      else if (fx.kind === 'blade') { g.lineStyle(5, 0xffe2a8, .85 * (1 - k)); g.beginPath(); g.arc(fx.x, fx.y - 16, TEMPLATES.blade.range * .8, fx.angle - .9, fx.angle - .9 + 1.8 * Math.min(1, k * 1.6)); g.strokePath(); }
-      else if (fx.kind === 'arrow') { const hx = fx.x + (fx.tx - fx.x) * k, hy = fx.y + (fx.ty - fx.y) * k; g.lineStyle(2, 0xfff1c8, .9); g.lineBetween(hx - Math.cos(fx.angle) * 18, hy - Math.sin(fx.angle) * 18, hx, hy); }
-      else if (HINT_MOCK) { if (HINT_MOCK === 'b' && fx.hitAt === undefined && !fx.scar) { fx.scar = true; groundScar(this.scene, fx.tx, fx.ty, 48, 'fire'); } }
-      else { const pre = fx.hitAt !== undefined; g.fillStyle(pre ? 0xff8a3a : 0xffb347, pre ? .25 + .25 * k : .5 * (1 - k)); g.fillCircle(fx.tx, fx.ty, pre ? 48 * (.4 + .6 * k) : 48); if (pre) { g.lineStyle(2, 0xffc070, .7); g.strokeCircle(fx.tx, fx.ty, 48); } }
+      const paint=fieldPaintFor(g);
+      if(fx.kind==='spear'||fx.kind==='blade'){
+        const spear=fx.kind==='spear', d=(spear?TEMPLATES.spear.range:TEMPLATES.blade.range)*(.35+.35*k);
+        paint.stamp(spear?'spear':'slash',fx.x+Math.cos(fx.angle)*d,fx.y-16+Math.sin(fx.angle)*d,
+          spear?d*1.5:24,spear?13:40,fx.angle,.9*(1-k));
+      }else if(fx.kind==='arrow'){
+        paint.stamp('arrow',fx.x+(fx.tx-fx.x)*k,fx.y+(fx.ty-fx.y)*k,24,5,fx.angle,.95);
+      }else if(HINT_MOCK==='b' && fx.hitAt===undefined && !fx.scar){
+        fx.scar=true;groundScar(this.scene,fx.tx,fx.ty,48,'fire');
+      }else if(!HINT_MOCK || HINT_MOCK==='c'){
+        paint.stamp(fx.hitAt===undefined?'fire':'spin',fx.tx,fx.ty,84,84,0,fx.hitAt===undefined?.85*(1-k):.35+.38*k);
+      }
     }
   }
   private puff(x: number, y: number, now: number) { this.fx.push({ kind: 'puff', x, y: y - 20, tx: 0, ty: 0, angle: 0, at: now, until: now + 300 }); }
@@ -679,7 +686,7 @@ export class FollowerSquad {
     }
     // 倒地：没有倒地帧的（兵种）复用站立帧侧倒 + 下沉；都变暗
     if (f.downed) { if (!f.act) f.sprite.setAngle(f.dir === 'left' ? -84 : 84).setOrigin(.5, .7); f.sprite.setTint(0x8a7a6a); f.sprite.setAlpha(.92); }
-    else if (now < f.hurtUntil) f.sprite.setTintFill(0xffd0c0); else if (f.sprite.tintFill || f.sprite.isTinted) { f.sprite.clearTint(); if (!f.recruit.hero && f.sheet === 'hero_walk_sheet') f.sprite.setTint(QUALITIES[f.recruit.quality].color); }
+    else if (now < f.hurtUntil) f.sprite.setTint(0xffb49b); else if (f.sprite.tintFill || f.sprite.isTinted) { f.sprite.clearTint(); if (!f.recruit.hero && f.sheet === 'hero_walk_sheet') f.sprite.setTint(QUALITIES[f.recruit.quality].color); }
     f.shadow.setPosition(f.x, f.y + 2); f.label.setPosition(f.x, f.y - (f.look ? f.look.size * .72 : 66));
     // 站得离主将太近时隐藏名牌和血条（用户 2026-11-18 截图：随行名牌 / 血条压在主将身上，和「主将」标记叠在一起）
     const pl = this.player, near = Math.hypot(f.x - pl.x, f.y - pl.y) < 96; f.label.setAlpha(near && !f.recruit.id.startsWith('fortune_defector_') ? 0 : 1); // 机缘降将（临时随从）一直挂名牌
@@ -700,5 +707,5 @@ export class FollowerSquad {
       f.sprite.setTexture(L.tex, fr); const fh = f.sprite.frame.height || 96; f.sprite.setScale(L.size / fh * (acting ? 1.06 : 1)).setOrigin(.5, .9).setFlipX(false);
     }
   }
-  clear(): void { this.allyHazards.length = 0; for (const f of this.members) f.destroy(); this.members.length = 0; for (const fx of this.fx) fx.img?.destroy(); for (const img of this.fxPool) img.destroy(); this.fxPool.length = 0; this.fxLive = 0; this.fx.length = 0; this.gfx.destroy(); this.rescueGfx.destroy(); this.rescueText.destroy(); this.hud.destroy(); }
+  clear(): void { this.allyHazards.length = 0; for (const f of this.members) f.destroy(); this.members.length = 0; for (const fx of this.fx) fx.img?.destroy(); for (const img of this.fxPool) img.destroy(); this.fxPool.length = 0; this.fxLive = 0; this.fx.length = 0; this.gfx.destroy(); this.rescueRing.destroy(); this.rescueText.destroy(); this.hud.destroy(); }
 }

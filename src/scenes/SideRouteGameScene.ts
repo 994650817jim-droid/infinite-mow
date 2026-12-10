@@ -1,3 +1,4 @@
+import type {VariantHitContext} from '../systems/SchoolVariantCombat';
 import Phaser from 'phaser';
 import { safeWorldPoint } from '../ui/SafeLabel';
 import { GameScene } from './GameScene';
@@ -173,9 +174,9 @@ export function sideLubuGameSceneClass(Base: typeof GameScene) {
       if (enemy === this.chengong && this.cgCtrl) { this.cgCtrl.update(dt, now); return true; }
       return super.customBossStep(enemy, dt, now);
     }
-    protected hitEnemy(enemy: Enemy, raw: number, now: number, source: 'melee' | 'arrow' | 'fire' = 'melee', ally = false, weaponHit = true) {
+    protected hitEnemy(enemy: Enemy, raw: number, now: number, source: 'melee' | 'arrow' | 'fire' = 'melee', ally = false, weaponHit = true, ...context:VariantHitContext) {
       if (enemy === this.chengong && this.cgCtrl) { raw *= this.cgCtrl.incoming(ally); this.cgCtrl.hit(now); }
-      return super.hitEnemy(enemy, raw, now, source, ally, weaponHit);
+      return super.hitEnemy(enemy, raw, now, source, ally, weaponHit, ...context);
     }
     /** 陈宫倒下：不结算本关（吕布才是本关首领）；拒降就义——临终一句、以礼厚葬（军粮 + 仁名，本存档首次）。 */
     protected killEnemy(enemy: Enemy): void {

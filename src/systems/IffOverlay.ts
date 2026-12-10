@@ -1,3 +1,4 @@
+import { FIELD_PAINT } from '../ui/FieldPaint';
 import Phaser from 'phaser';
 import { DEPTH } from '../config';
 import { factionTargetOfKey } from './FactionPalette';
@@ -178,7 +179,6 @@ export class IffOverlay {
   readonly stats = { units: 0, recolored: 0, marks: 0, outlines: 0, built: 0 };
 
   constructor(private readonly scene: Phaser.Scene, readonly mode: IffMode, private readonly units: () => Iterable<IffUnit>) {
-    if (mode.marks) this.makeMarkTextures();
     const tick = (): void => this.update();
     scene.events.on('postupdate', tick);
     scene.events.once('shutdown', () => { scene.events.off('postupdate', tick); this.destroy(); });
@@ -192,14 +192,16 @@ export class IffOverlay {
       this.seen.add(sp); st.units++;
       if (this.mode.tint && u.rank !== 'boss' && !u.keepColors && u.visible) { if (this.recolor(sp, u.side, !!u.yellow, !!u.uniformEnemy)) st.recolored++; }
       if (this.mode.marks) {
-        const m = this.marks.get(sp) ?? this.newImage(this.marks, sp, 'iff-mark-' + u.side + '-normal');
-        const key = 'iff-mark-' + u.side + '-' + u.rank;
-        if (m.texture.key !== key) m.setTexture(key);
+        const m = this.marks.get(sp) ?? this.newImage(this.marks, sp, FIELD_PAINT);
+        const frame = u.rank === 'boss' ? 'spin' : u.rank === 'elite' ? 'ring' : 'hoof';
+        if (m.frame.name !== frame) m.setFrame(frame);
+        const width = u.rank === 'boss' ? 31 : u.rank === 'elite' ? 21 : 17;
+        m.setDisplaySize(width, u.rank === 'boss' ? 10 : u.rank === 'elite' ? 8 : 6).setTint(u.side === 'ally' ? 0x80eaff : 0xff7767);
         m.setVisible(u.visible).setPosition(u.foot.x, u.foot.y + 1).setDepth(DEPTH.enemy - .9);
         if (u.visible) st.marks++;
       }
       if (this.mode.outline) {
-        const o = this.outlines.get(sp) ?? this.newImage(this.outlines, sp, '__WHITE');
+        const o = this.outlines.get(sp) ?? this.newImage(this.outlines, sp, sp.texture.key);
         const key = u.visible && !(this.mode.enemyOnly && u.side === 'ally') ? this.outline(sp.texture.key) : null;
         if (!key) { o.setVisible(false); continue; }
         if (o.texture.key !== key || o.frame.name !== sp.frame.name) o.setTexture(key, sp.frame.name);
@@ -237,40 +239,6 @@ export class IffOverlay {
     const thick = !!this.mode.thick, had = this.scene.textures.exists(outlineKeyOf(key, thick)), target = buildOutline(this.scene.game, key, thick);
     if (target && !had) this.stats.built++;
     return target;
-  }
-
-  // ---------------- b 脚下徽记（样品） ----------------
-  private makeMarkTextures(): void {
-    const sc = this.scene;
-    const make = (key: string, w: number, h: number, fill: string, light: string, line: string, shape: (x: number, y: number) => 0 | 1 | 2): void => {
-      if (sc.textures.exists(key)) return;
-      const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d')!;
-      const grid: number[][] = Array.from({ length: h }, (_, y) => Array.from({ length: w }, (_, x) => shape(x, y)));
-      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-        const v = grid[y][x];
-        if (v) { g.fillStyle = v === 2 ? light : fill; g.fillRect(x, y, 1, 1); continue; }
-        if ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => grid[y + dy]?.[x + dx])) { g.globalAlpha = .85; g.fillStyle = line; g.fillRect(x, y, 1, 1); g.globalAlpha = 1; }
-      }
-      sc.textures.addCanvas(key, c)?.setFilter(Phaser.Textures.FilterMode.NEAREST);
-    };
-    // 前方的一段浅弧（像脚下光环的前沿），两端收尖；中央一像素高光
-    const arc = (W: number, H: number, rx: number, ry: number, thick: number) => (x: number, y: number): 0 | 1 | 2 => {
-      const cx = (W - 1) / 2, cy = 1, dx = (x - cx) / rx, dy = (y - cy) / ry, d = Math.hypot(dx, dy);
-      const t = Math.abs(x - cx) / rx; if (t > .98) return 0;
-      const th = thick * (1 - t * .55) / ry;
-      if (d < 1 - th || d > 1 || y < cy) return 0;
-      return Math.abs(x - cx) < rx * .35 && d > 1 - th * .5 ? 2 : 1;
-    };
-    const SIDES = { ally: ['#2fc6e6', '#b8f6ff', '#0b2a33'], enemy: ['#c8322a', '#ff9a7a', '#2a0806'] } as const;
-    for (const side of ['ally', 'enemy'] as const) {
-      const [f, l, o] = SIDES[side];
-      make(`iff-mark-${side}-normal`, 17, 6, f, l, o, arc(17, 6, 7.5, 3.6, 1.6));
-      make(`iff-mark-${side}-elite`, 21, 8, f, l, o, (x, y) => arc(21, 8, 9.5, 4.8, 1.5)(x, y) || arc(21, 8, 6.5, 3.1, 1.3)(x, y));
-      make(`iff-mark-${side}-boss`, 31, 10, side === 'enemy' ? '#e0402a' : f, '#ffd56a', o, (x, y) => {
-        const a = arc(31, 10, 14.5, 6.8, 2.2)(x, y); if (a) return a;
-        return (Math.abs(x - 15) === 13 || Math.abs(x - 15) === 12) && y >= 5 && y <= 7 ? 1 : 0;
-      });
-    }
   }
 
   destroy(): void {

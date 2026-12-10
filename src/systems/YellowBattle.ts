@@ -8,6 +8,7 @@ import { ENEMY_DEFS, type EnemyDef } from '../data/enemies';
 import type { YellowStage } from '../data/chapters';
 import { TELEGRAPH_CLASSIC, groundCracks, laneCracks, windupFlash } from '../ui/Telegraph';
 import { HINT_MOCK } from '../ui/HintStyle';
+import { fieldPaintFor } from '../ui/FieldPaint';
 import { WARN_FX_ON, warnFx } from '../ui/WarnFx';
 
 interface Host { scene:Phaser.Scene; player:Player; army:Legion; enemies:Enemy[]; move:(enemy:Enemy,nx:number,ny:number,dt:number)=>void; spawn:(def:EnemyDef,x:number,y:number)=>Enemy|null; }
@@ -125,11 +126,13 @@ export class YellowBattle {
     else groundCracks(this.gfx,z.x,z.y,z.radius,progress,z.angle,z.arc,z.inner,z.fired);
     continue;
    }
-   this.gfx.fillStyle(z.fired?0xe0a064:0x8e241b,z.fired?.12:.12+progress*.16);this.area(this.gfx,z);
-   this.gfx.lineStyle(z.fired?2:2,z.fired?0xffd29b:0xe87752,z.fired?.7:.85);
-   if(z.kind==='charge'){const nx=Math.cos(z.angle),ny=Math.sin(z.angle);for(const side of [-1,1])this.gfx.lineBetween(z.x-ny*side*36,z.y+nx*side*36,z.x+nx*z.radius-ny*side*36,z.y+ny*z.radius+nx*side*36);}
-   else {const a=z.angle-z.arc/2,b=z.angle+z.arc/2;this.gfx.beginPath().arc(z.x,z.y,z.radius,a,b).strokePath();if(z.inner)this.gfx.beginPath().arc(z.x,z.y,z.inner,a,b).strokePath();if(z.arc<Math.PI*2)for(const angle of [a,b])this.gfx.lineBetween(z.x+Math.cos(angle)*z.inner,z.y+Math.sin(angle)*z.inner,z.x+Math.cos(angle)*z.radius,z.y+Math.sin(angle)*z.radius);
-   if(!z.fired)this.gfx.lineStyle(3,0xf2ad6e,.8).beginPath().arc(z.x,z.y,z.radius,a,a+z.arc*progress).strokePath();}
+   // The painted windup and impact remain clipped to this cast's footprint.
+   if(image){
+    if(!z.fired)image.setFrame(Math.min(3,Math.floor(progress*4)));
+    image.setAlpha(z.fired?.9:.45+.4*progress).setVisible(true);
+   }
+   if(z.kind==='charge')fieldPaintFor(this.gfx).arrowLane(z.x,z.y,z.angle,z.radius,72,progress);
+   else if(z.inner)fieldPaintFor(this.gfx).band(z.x,z.y,z.radius,z.inner,.6+.3*progress);
 
   }
  }
@@ -155,8 +158,12 @@ export class YellowBattle {
   const g=this.wallGfx??=this.h.scene.add.graphics().setDepth(DEPTH_WALL_WARN);g.clear();
   for(let i=this.wallPlans.length-1;i>=0;i--){const plan=this.wallPlans[i];
    if(!plan.owner.active||plan.owner.spawnId!==plan.life){this.wallPlans.splice(i,1);continue;}
-   if(now<plan.rise){const k=1-(plan.rise-now)/700;g.fillStyle(0x3a2412,.18+.25*k).fillEllipse(plan.x,plan.y+10,56,18);if(TELEGRAPH_CLASSIC)g.lineStyle(2,0xd99a48,.35+.5*k).strokeEllipse(plan.x,plan.y+10,56*(.6+.4*k),18*(.6+.4*k));
-    g.lineStyle(1,0x2a1a0c,.6*k).lineBetween(plan.x-18,plan.y+8,plan.x-4,plan.y+13).lineBetween(plan.x-4,plan.y+13,plan.x+9,plan.y+6).lineBetween(plan.x+9,plan.y+6,plan.x+20,plan.y+12);continue;}
+   if(now<plan.rise){
+    const k=Phaser.Math.Clamp(1-(plan.rise-now)/700,0,1),paint=fieldPaintFor(g);
+    paint.stamp('furrow',plan.x,plan.y+10,40+16*k,18,0,.45+.45*k);
+    if(TELEGRAPH_CLASSIC)paint.stamp('ring',plan.x,plan.y+10,56,18,0,.35+.5*k);
+    continue;
+   }
    this.wallPlans.splice(i,1);
    const w=this.h.spawn({...ENEMY_DEFS.shield,behavior:'wall',texture:'enemy_shield',walkVisual:undefined,hp:65,speed:0,damage:0,xp:0,radius:24},plan.x,plan.y);
    if(w){w.walkSheet='';w.attackSheet='';w.sprite.setTexture(this.wallTexture(),0).setDisplaySize(86,86).setOrigin(.5,.78);this.walls.push({enemy:w,life:w.spawnId,until:now+6500,born:now});this.metrics.walls++;

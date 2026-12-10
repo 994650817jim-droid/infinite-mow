@@ -39,6 +39,12 @@ export interface PlayerStats {
 }
 
 export interface UpgradeOption {
+  available?: () => boolean;
+  resultLabel?: string;
+  variantId?: import('./data/buildVariants').VariantChoice;
+  type?: 'buildVariant';
+  coreSlot?: boolean;
+  protectedTacticSlot?: boolean;
   id: string;
   name: string;
   desc: string;

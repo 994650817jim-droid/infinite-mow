@@ -54,8 +54,9 @@ export class SchoolSynergy{
 
  // ---------- 伤害修正（GameScene.hitEnemy 调） ----------
  /** 敌人受到的伤害倍率：八门金锁阵里加深、背水一战全军 +25%、铁壁军阵之后全军冲杀 ×2。 */
- incoming(e:Enemy,fromAlly:boolean,now:number):number{
+ incoming(e:Enemy,fromAlly:boolean,now:number,fieldOnly=false):number{
   let k=1;for(const f of this.fields)if(now<f.until&&Math.hypot(e.x-f.x,e.y-f.y)<=f.r+e.radius){k*=1+AWAKEN.stratagem.taken;break;}
+  if(fieldOnly)return k; // 弩架/储毒只吃阵内目标的易伤，不能重复获得士兵/主将增伤
   if(this.lastStand()){k*=1+CV.lastStandDmg;this.h.combat.noteCombo('last_stand');}
   if(fromAlly&&now>=this.allyBoost.from&&now<this.allyBoost.until)k*=AWAKEN.formation.allyDmgMul;
   return k;

@@ -49,7 +49,9 @@ const GOLD = 0xc9a35e;
  * 节点只有 4 种样子（主线圆章 / 城池 / 令旗 / 营寨），全图唯一「下一战」；右侧固定详情栏 + 出征。
  * 入口照旧：主线（壹贰章直接开战，叁章起进各章选关页）、攻城 / 守城、军情、三英战吕布（虎牢关）、入城、乱世。
  */
+import {intelDetail} from '../ui/SortieIntelDetail';
 export class WorldMapScene extends Phaser.Scene {
+  private intelTap?:Phaser.GameObjects.Zone;
   selected!: Selection;
   view!: RouteView;
   readonly nodes = new Map<string, NodeView>();
@@ -457,6 +459,7 @@ export class WorldMapScene extends Phaser.Scene {
   private isSelected(v: NodeView) { const s = this.selected; return s.kind === 'node' ? v.node?.id === s.node.id : v.event?.id === s.event.id; }
   select(sel: Selection) { this.selected = sel; this.refresh(); }
   refresh() {
+    this.intelTap?.destroy(); this.intelTap=undefined;
     for (const v of this.nodes.values()) { const on = this.isSelected(v); v.ring.setAlpha(on ? .55 : 0); if (on) v.root.parentContainer?.bringToTop(v.root); }
     this.layoutNodes();
     const sel = this.selected; this.hardBtn.setVisible(false);
@@ -484,6 +487,13 @@ export class WorldMapScene extends Phaser.Scene {
     const nextMain = ROUTE_NODES.find(x => x.after === n.id && x.kind === 'stage'), nd = nextMain?.chapter ? chapterStages(nextMain.chapter)[nextMain.stage! - 1] : undefined;
     const status = done ? '✓ 已告捷 · 可重打此关' : open ? '可出征' : v === 'faint' ? `未开放：先打下前一关` : `未解锁：${info.hint}`;
     const lines = [status, open ? this.musterLine() : '', `首领 ${d.boss}（${d.bossTitle}） · ${d.year}`, d.story];
+    if (open && !done) {
+      const intel=intelDetail(this,id,k,()=>this.refresh());
+      if(intel){
+        lines.unshift(intel.line,intel.detail);
+        if(intel.toggle)this.intelTap=this.add.zone(this.detail.x,this.detail.y,this.panelBox.w-32,44).setOrigin(0).setDepth(this.detail.depth+1).setName('sortie-intel-switch').setInteractive({useHandCursor:true}).on('pointerup',intel.toggle);
+      }
+    }
     if (!done) { const after = [nd ? `迷雾散开：${nd.code} ${nd.name}` : '', unlocks.length ? `可攻：${unlocks.join('、')}` : ''].filter(Boolean); if (after.length) lines.push('打下后 · ' + after.join(' · ')); }
     if (cleared && open) lines.push(`乱世：敌军生命×${HARD_MODE.enemyHp}、首领×${HARD_MODE.bossHp}${hardChapterCleared(id) ? ` · 已平乱世 · 称号「${HARD_TITLES[id]}」` : ''}`);
     const warn = this.lossWarning(); if (open && warn) lines.push(warn);

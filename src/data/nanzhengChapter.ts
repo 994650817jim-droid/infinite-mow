@@ -46,7 +46,8 @@ export function nanzhengBattle(stage: NanzhengStage): ChapterDef {
     ? { ...def, ...extra, texture: key, walkVisual: { ...def.walkVisual, texture: key }, attackVisual: undefined } : { ...def, ...extra };
   // 象兵比人高大：有象兵 v2 图时按兵种图规格（同人高）放大 1.6 倍，没图时把骑兵图放大 1.55 倍过渡
   const cav = e.cavalry, ele = v(cav, NZ_TROOPS.elephant.walk, { hp: Math.round(cav.hp * 4.5), speed: Math.round(cav.speed * .72), damage: Math.round(cav.damage * 1.6), radius: 26, xp: cav.xp * 3 });
-  const big = ele.walkVisual ? { walkVisual: { ...ele.walkVisual, scale: ele.walkVisual.scale * (nzArt(NZ_TROOPS.elephant.walk) ? 1.6 : 1.55) } } : {};
+  const elephantScale = nzArt(NZ_TROOPS.elephant.walk) ? 1.6 : 1.55;
+  const big = ele.walkVisual ? { walkVisual: { ...ele.walkVisual, v2Mul: (ele.walkVisual.v2Mul ?? 1) * elephantScale, scale: ele.walkVisual.scale * elephantScale } } : {};
   return {
     ...base,
     waves: base.waves.map((w, i) => ({ ...w, name: WAVE_NAMES[stage - 1][i] ?? w.name })),

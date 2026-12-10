@@ -1,3 +1,4 @@
+import {fieldPaintFor} from '../ui/FieldPaint';
 import type Phaser from 'phaser';
 import {shadowPosition} from '../data/ghostZhangxiu';
 import {mythicArtKey,type MythicWarning} from '../data/mythicGauntlet';
@@ -24,20 +25,17 @@ export function drawSpearShadow(g:Phaser.GameObjects.Graphics,marks:Phaser.GameO
   for(let i=0;i<5;i++){
     const d=(i+.5)*w.radius/5;
     const x=field.fake.x+c*d,y=field.fake.y+s*d-4;
-    g.lineStyle(1.4,0xa7a8da,.48).lineBetween(x,y,x+c*10,y+s*10-2);
+    fieldPaintFor(g).stamp('slash',x,y,12,5,w.angle,.48,0xa7a8da);
   }
   if(now<field.plantAt)return;
   const age=now-field.plantAt, ink=0xeac794;
   for(let i=0;i<9;i++){
     const a=2*Math.PI*i/9+.2,spread=12+Math.min(age,.48)*(28+i%3*15);
     const x=w.x+Math.cos(a)*spread,y=w.y+Math.sin(a)*spread*.44;
-    marks.fillStyle(i%2?0xcaa473:0xf8e1ba,Math.max(.18,.82-age*.75))
-      .fillEllipse(x,y-Math.min(6,age*9),3+i%3*2,2+i%2*2);
+    fieldPaintFor(marks).stamp('chips',x,y-Math.min(6,age*9),5+i%3*2,4+i%2*2,a,Math.max(.18,.82-age*.75));
   }
   for(let i=0;i<4;i++){
     const d=14+i*Math.min(w.radius*.2,43),x=w.x+c*d,y=w.y+s*d;
-    marks.lineStyle(3.5,0x3f3737,.85).lineBetween(x-c*9,y-s*9,x+c*6,y+s*6);
-    marks.lineStyle(1.7,ink,.9).lineBetween(x-c*8,y-s*8,x+c*5,y+s*5)
-      .lineBetween(x+c*5,y+s*5,x-c*2-s*3,y-s*2+c*3);
+    fieldPaintFor(marks).stamp('furrow',x,y,16,6,w.angle,.95,ink);
   }
 }

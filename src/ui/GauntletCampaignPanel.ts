@@ -1,3 +1,4 @@
+import { translate } from '../i18n/language';
 import './gauntletCampaignPanel.css';
 
 type Stat = readonly [label: string, value: string | number];
@@ -34,7 +35,7 @@ export function campaignHonour(size: number) { return size === 10 ? '三界无�
 
 function append<K extends keyof HTMLElementTagNameMap>(parent: HTMLElement, tag: K, content = '', className = '') {
   const node = document.createElement(tag);
-  node.textContent = content;
+  node.textContent = translate(content);
   node.className = className;
   parent.append(node);
   return node;
@@ -57,7 +58,7 @@ function figures(parent: HTMLElement, items: Stat[]) {
 
 export function campaignTrack(parent: HTMLElement, stages: Stage[]) {
   const track = append(parent, 'ol', '', 'report-stages');
-  track.setAttribute('aria-label', '三关战绩');
+  track.setAttribute('aria-label', translate('三关战绩'));
   for (const stage of stages) {
     const item = append(track, 'li');
     item.classList.toggle('cleared', stage.count === stage.total);
@@ -65,14 +66,14 @@ export function campaignTrack(parent: HTMLElement, stages: Stage[]) {
     append(item, 'b', stage.count + ' / ' + stage.total);
     const bar = append(item, 'progress');
     bar.max = stage.total; bar.value = stage.count;
-    bar.setAttribute('aria-label', stage.label);
+    bar.setAttribute('aria-label', translate(stage.label));
   }
 }
 
 function reportTabs(body: HTMLElement, data: CampaignReport) {
   const list = append(body, 'div', '', 'report-tabs');
   list.setAttribute('role', 'tablist');
-  list.setAttribute('aria-label', '战报详情');
+  list.setAttribute('aria-label', translate('战报详情'));
   const pages = [
     {label:'斩将名册', draw(panel: HTMLElement) {
       if (data.bosses?.length) {
@@ -167,7 +168,7 @@ export function campaignPanel(owner: Phaser.Scene, data: CampaignReport): () => 
       const value = append(reward, 'strong', data.reward.value);
       if (data.reward.observe) {
         value.setAttribute('aria-live','polite');
-        stopReward = data.reward.observe(text => {value.textContent = text;});
+        stopReward = data.reward.observe(text => {value.textContent = translate(text);});
       }
     } else {
       for (const [label,amount,icon] of [['钱币',data.reward.coins,'coins/coin_pile.png'],['残卷',data.reward.scrolls,'ui/codex/codex_scroll.png']] as const) {

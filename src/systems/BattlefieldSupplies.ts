@@ -1,5 +1,5 @@
 import {mayMirrorProp,propDisplaySize} from '../data/sceneArt';
-import {propLootKind,type PropLootKind} from '../data/propLoot';
+import {FIELD_GEAR_HP,propLootKind,type PropLootKind} from '../data/propLoot';
 import Phaser from 'phaser';
 import {Enemy} from '../entities/Enemy';
 import type {Player} from '../entities/Player';
@@ -21,9 +21,12 @@ export type HealProp='wine'|'herb';
 export const HEAL_PROPS:Record<HealProp,{name:string;frame:number;drop:number;ratio:number;size:number}>={wine:{name:'酒罐',frame:0,drop:2,ratio:.08,size:70},herb:{name:'药篓',frame:1,drop:3,ratio:.12,size:66}};
 interface Potion {image:Phaser.GameObjects.Image;until:number;active:boolean;amount?:number;/** 药名（军中伤药等）；没写按贴图认。 */name?:string;/** 药囊满了、主将受伤时直接服下（军中伤药）。 */instant?:boolean;/** 正从掉落处蹦向落点：落地前不能捡（原来掉落处贴着主将时，第一帧就被捡走，等于还是砸在脸上）。 */landAt?:number;}
 /** 药囊里的一份药：回复量（未设则为原药瓶的固定 10 点）与图标。 */
-/** 回血药的手绘图（2026-11-17 用户「用药的ui图标也改一下」：不用程序画的像素药瓶）。缺图时退回旧的 healing_potion。 */
+/** 存档中的 healing_potion 对应战场预载的手绘药罐。 */
 export const POTION_ART='potion_jar';
-export function potionTexture(scene:Phaser.Scene,key='healing_potion'):string{return key==='healing_potion'&&scene.textures.exists(POTION_ART)?POTION_ART:key;}
+export function potionTexture(scene:Phaser.Scene,key='healing_potion'):string{
+ if(key!=='healing_potion')return key;
+ return !scene.textures.exists(POTION_ART)&&scene.textures.exists('potion_card_v2')?'potion_card_v2':POTION_ART;
+}
 export interface PouchItem {amount?:number;texture:string;frame?:number;name:string;}
 export const POUCH_MAX=3;
 interface BrazierFire {x:number;y:number;started:number;nextHit:number;active:boolean;tripod?:boolean;}
@@ -62,21 +65,7 @@ export class BattlefieldSupplies {
  private healRemaining=0;
  private devId=0;
  private pushX=0;private pushY=0;
- private readonly coals:Phaser.GameObjects.Graphics;
- /** 地上的回血药：手绘药罐是方图（32×32），旧像素药瓶 24×29。 */
- private potionSize():[number,number]{return this.scene.textures.exists(POTION_ART)?[32,32]:[24,29];}
  constructor(private scene:Phaser.Scene,private player:Player,private enemies:Enemy[],private now:()=>number,private onPickup:(kind?:'wine'|'other')=>void){
-  this.coals=scene.add.graphics().setDepth(DEPTH.fx);
-  if(!scene.textures.exists('healing_potion')){
-   const g=scene.make.graphics({x:0,y:0});
-   g.fillStyle(0x211c16).fillRect(10,2,12,8).fillRect(7,11,18,23);
-   g.fillStyle(0xb8975a).fillRect(11,3,10,4);
-   g.fillStyle(0xd4d3b4).fillRect(11,8,10,6).fillRect(8,15,16,16);
-   g.fillStyle(0x913f33).fillRect(10,19,12,11).fillStyle(0xd66c4b).fillRect(11,19,3,7);
-   g.fillStyle(0xf1dfad).fillRect(14,19,4,9).fillRect(12,22,8,3);
-   g.generateTexture('healing_potion',32,38);g.destroy();
-   const keys=scene.registry.get('battleTextureKeys') as string[]|undefined;if(keys&&!keys.includes('healing_potion'))keys.push('healing_potion');
-  }
   for(let i=0;i<48;i++)this.debrisImages.push(scene.add.image(0,0,'prop_debris',0).setDepth(DEPTH.ground+1.5).setOrigin(.5,2/3).setAlpha(.82).setVisible(false));
   for(let i=0;i<8;i++)this.breakFx.push({image:scene.add.image(0,0,'prop_break_fx',0).setDepth(DEPTH.fx).setVisible(false),start:0,row:0,active:false});
   for(let i=0;i<8;i++){this.brazierBreak.push(scene.add.image(0,0,'brazier_breaking',0).setDepth(DEPTH.fx+1).setVisible(false));this.groundFlame.push(scene.add.image(0,0,'ground_fire',0).setDepth(DEPTH.ground+2).setVisible(false));this.fires.push({x:0,y:0,started:0,nextHit:0,active:false});}
@@ -87,7 +76,7 @@ export class BattlefieldSupplies {
   if(frame===29)frame=35; // 三脚火盆的静态帧换成燃烧火盆（火盆燃烧序列帧，打烂后地上留火；用户 11-19）
   flip=flip&&mayMirrorProp(frame);
   slot.spiked=false;slot.offsetY=undefined;slot.heal=undefined;slot.env=undefined;
-  slot.enemy.spawn(x,y,{...ENEMY_DEFS.shield,behavior:'supply',texture:'yellow_props',hp:frame===18?24:frame<4?80:frame<10?18:frame<14?45:frame>=24&&frame<=28?50:36,speed:0,damage:0,xp:0,radius:Math.max(14,size*.32)},1,this.now());
+  slot.enemy.spawn(x,y,{...ENEMY_DEFS.shield,behavior:'supply',texture:'yellow_props',hp:frame===18?24:frame<4?80:frame<10?18:frame<14?45:frame>=24&&frame<=28?50:FIELD_GEAR_HP,speed:0,damage:0,xp:0,radius:Math.max(14,size*.32)},1,this.now());
   slot.enemy.breakable=true; // 物件都可打碎：没敌人时武将自动去打（Enemy.breakable）
   slot.enemy.walkSheet='';slot.enemy.attackSheet='';slot.enemy.sprite.setTexture(frame===35?'brazier_burning':frame===30&&this.scene.textures.exists(FIREPIT_ART.key)?FIREPIT_ART.key:'yellow_props',frame===35||frame===30&&this.scene.textures.exists(FIREPIT_ART.key)?0:frame).setOrigin(.5,.9375).setDisplaySize(size,size).setFlipX(flip);
   slot.enemy.shadow.setVisible(false);
@@ -121,6 +110,14 @@ export class BattlefieldSupplies {
   slot.spiked=frame===3;
   slot.enemy.def={...slot.enemy.def,radius:size*(frame===3?.4:.3)};
   slot.halfW=size*(frame===6?.09:frame===3?.4:.30);slot.halfH=size*(frame===6?.07:.12);slot.shadow.setVisible(false);
+  return true;
+ }
+ /** Recover a pool slot for a required field objective without breaking, rewarding
+  * or removing another objective. The decoration can reappear on a later scan. */
+ releaseDecorationSlot(): boolean {
+  const c = this.crates.find(c => c.enemy.active && (c.cell?.startsWith('prop-') || c.cell?.startsWith('fixed-sishui-')));
+  if (!c) return false;
+  c.enemy.deactivate(); c.shadow.setVisible(false); c.cell = null;
   return true;
  }
  /** Enemy tents share original weapon targeting, footprint, break FX and persistent remains. */
@@ -179,7 +176,7 @@ export class BattlefieldSupplies {
   let potion=this.potions.find(p=>!p.active);
   if(!potion){if(this.potions.length>=12)return false;potion={image:this.scene.add.image(0,0,potionTexture(this.scene)).setDepth(DEPTH.gem+1),until:0,active:false};this.potions.push(potion);}
   potion.active=true;potion.until=this.now()+60000;potion.amount=amount;potion.name=name;potion.instant=true;
-  potion.image.setTexture(potionTexture(this.scene)).setPosition(x,y).setDisplaySize(...this.potionSize()).setAlpha(1).setVisible(true);
+  potion.image.setTexture(potionTexture(this.scene)).setPosition(x,y).setDisplaySize(32,32).setAlpha(1).setVisible(true);
   potion.landAt=from?this.now()+BATTLE_HEAL.drop.hopMs+60:0;
   if(from){const img=potion.image;img.setPosition(from.x,from.y);this.scene.tweens.addCounter({from:0,to:1,duration:BATTLE_HEAL.drop.hopMs,onUpdate:tw=>{const k=tw.getValue()??0;img.setPosition(from.x+(x-from.x)*k,from.y+(y-from.y)*k-Math.sin(k*Math.PI)*46);}});} // 从尸体 / 掉落处蹦出去（不砸在主将脸上）
   return true;
@@ -189,7 +186,7 @@ export class BattlefieldSupplies {
   if(!potion){if(this.potions.length>=12)return;potion={image:this.scene.add.image(0,0,potionTexture(this.scene)).setDepth(DEPTH.gem+1),until:0,active:false};this.potions.push(potion);}
   potion.active=true;potion.until=this.now()+60000;potion.name=undefined;potion.instant=false;
   if(this.healArt){const heal=HEAL_PROPS[kind];potion.amount=this.player.maxHp*heal.ratio;potion.image.setTexture('heal_props',heal.drop).setPosition(x,y).setDisplaySize(34,34).setAlpha(1).setVisible(true);}
-  else{potion.amount=undefined;potion.image.setTexture(potionTexture(this.scene)).setPosition(x,y).setDisplaySize(...this.potionSize()).setAlpha(1).setVisible(true);}
+  else{potion.amount=undefined;potion.image.setTexture(potionTexture(this.scene)).setPosition(x,y).setDisplaySize(32,32).setAlpha(1).setVisible(true);}
   this.landPotion(potion,x,y); // 营帐等掉的回血：不砸在脸上
  }
  onBroken(enemy:Enemy):void {
@@ -210,16 +207,11 @@ export class BattlefieldSupplies {
   if(!potion){if(this.potions.length>=12)return;potion={image:this.scene.add.image(0,0,potionTexture(this.scene)).setDepth(DEPTH.gem+1),until:0,active:false};this.potions.push(potion);}
   potion.active=true;potion.until=this.now()+60000;potion.name=undefined;potion.instant=false;
   if(heal){potion.amount=this.player.maxHp*heal.ratio;potion.image.setTexture('heal_props',heal.drop).setPosition(enemy.x,enemy.y+6).setDisplaySize(34,34).setAlpha(1).setVisible(true);}
-  else{potion.amount=this.player.maxHp*BATTLE_HEAL.wineJarRatio;potion.name='酒葫芦';potion.image.setTexture(potionTexture(this.scene)).setPosition(enemy.x,enemy.y+10).setDisplaySize(...this.potionSize()).setAlpha(1).setVisible(true);}
+  else{potion.amount=this.player.maxHp*BATTLE_HEAL.wineJarRatio;potion.name='酒葫芦';potion.image.setTexture(potionTexture(this.scene)).setPosition(enemy.x,enemy.y+10).setDisplaySize(32,32).setAlpha(1).setVisible(true);}
   this.landPotion(potion,potion.image.x,potion.image.y); // 酒罐 / 药篓掉的回血：不砸在脸上
  }
  update(dt:number,now:number,placements:readonly BattlefieldProp[]=[],burn:(enemy:Enemy,damage:number)=>void=()=>{},allies:readonly Ally[]=[],hurtAlly:(ally:Ally,damage:number,now:number)=>void=()=>{}):void {
   this.updateDebris(now);
-  this.coals.clear();
-  for(const c of this.crates)if(c.enemy.active&&c.frame===35&&c.enemy.sprite.texture.key==='sishui_props'){
-   const x=c.enemy.x,y=c.enemy.y-c.enemy.sprite.displayHeight*.68;
-   for(let i=-1;i<=1;i++){const h=7+Math.floor((Math.sin(now/130+i*2)+1)*3);this.coals.fillStyle(i===0?0xffc66c:0xd76b2c,.8).fillTriangle(x+i*4-3,y,x+i*4+3,y,x+i*4,y-h);}
-  }
   {const v=this.scene.cameras.main.worldView,f=Math.floor(now/FIRE_FRAME_MS)%8;for(const c of this.crates){if(!c.enemy.active){c.shadow.setVisible(false);continue;}const k=c.enemy.sprite.texture.key;if((k==='brazier_burning'||k===FIREPIT_ART.key)&&c.enemy.x>v.left-120&&c.enemy.x<v.right+120&&c.enemy.y>v.top-120&&c.enemy.y<v.bottom+220)c.enemy.sprite.setFrame(f);}} // 火盆 / 篝火燃烧循环，镜头外不换帧
   for(let i=0;i<this.fires.length;i++){const f=this.fires[i];if(!f.active)continue;const age=now-f.started;if(age<640){this.brazierBreak[i].setFrame(Math.min(7,Math.floor(age/80)));continue;}this.brazierBreak[i].setVisible(false);if(age>=640+BRAZIER_FIRE.fireMs){f.active=false;this.groundFlame[i].setVisible(false);continue;}const frame=Math.floor((age-640)/110)%8,img=this.groundFlame[i];img.setFrame(frame).setPosition(f.x,f.y+2).setOrigin(.5,.82).setDisplaySize(94,48).setVisible(true);
    if(now>=f.nextHit){f.nextHit=now+BRAZIER_FIRE.tickMs;for(const enemy of this.enemies){if(!enemy.active||enemy.isSupplySlot||enemy.kind==='boss'||Math.hypot(enemy.x-f.x,enemy.y-(f.y-7))>BRAZIER_FIRE.radius+enemy.radius)continue;const last=this.burnCooldown.get(enemy.uid);if(last&&last.spawn===enemy.spawnId&&now<last.until)continue;this.burnCooldown.set(enemy.uid,{spawn:enemy.spawnId,until:now+500});burn(enemy,Math.max(2,enemy.maxHp*BRAZIER_FIRE.enemyShare));}
@@ -292,7 +284,9 @@ export class BattlefieldSupplies {
   if(contacts.get(unit)===life)return;
   if(hurt())contacts.set(unit,life);
  }
- appendNavigationBoxes(out:Array<{left:number;right:number;top:number;bottom:number}>):void{for(const c of this.crates)if(c.enemy.active){const x=c.enemy.x+c.offsetX,y=c.enemy.y+(c.offsetY??-c.halfH*.5);out.push({left:x-c.halfW,right:x+c.halfW,top:y-c.halfH,bottom:y+c.halfH});}}
+ private groundBox(c:Crate){const x=c.enemy.x+c.offsetX,y=c.enemy.y+(c.offsetY??-c.halfH*.5);return{left:x-c.halfW,right:x+c.halfW,top:y-c.halfH,bottom:y+c.halfH};}
+ footprintOf(enemy:Enemy){const c=this.crates.find(c=>c.enemy===enemy&&c.enemy.active&&c.life===enemy.spawnId);return c?this.groundBox(c):undefined;}
+ appendNavigationBoxes(out:Array<{left:number;right:number;top:number;bottom:number}>):void{for(const c of this.crates)if(c.enemy.active)out.push(this.groundBox(c));}
  /** 不受物件碰撞的敌兵（守城 v2：正在爬云梯 / 摔下城的；云梯车就停在梯脚）。 */
  pass?:(e:Enemy)=>boolean;
  resolveBodies(allies:readonly Ally[],hurtAlly:(ally:Ally,damage:number,now:number)=>boolean=()=>false,hurtEnemy:(enemy:Enemy,damage:number,now:number)=>boolean=()=>false):void {
@@ -307,5 +301,5 @@ export class BattlefieldSupplies {
    }
   }
  }
- clear():void {this.spikeContacts.clear();this.coals.clear();for(const image of this.debrisImages)image.setVisible(false);this.remains.length=0;for(const f of this.breakFx){f.active=false;f.image.setVisible(false);}for(const image of this.brazierBreak)image.setVisible(false);for(const image of this.groundFlame)image.setVisible(false);this.fires.length=0;this.burnCooldown.clear();this.allyBurn.clear();this.playerBurnAt=0;for(const c of this.crates){c.enemy.deactivate();c.shadow.setVisible(false);}for(const p of this.potions){p.active=false;p.image.setVisible(false);}this.healRemaining=0;}
+ clear():void {this.spikeContacts.clear();for(const image of this.debrisImages)image.setVisible(false);this.remains.length=0;for(const f of this.breakFx){f.active=false;f.image.setVisible(false);}for(const image of this.brazierBreak)image.setVisible(false);for(const image of this.groundFlame)image.setVisible(false);this.fires.length=0;this.burnCooldown.clear();this.allyBurn.clear();this.playerBurnAt=0;for(const c of this.crates){c.enemy.deactivate();c.shadow.setVisible(false);}for(const p of this.potions){p.active=false;p.image.setVisible(false);}this.healRemaining=0;}
 }

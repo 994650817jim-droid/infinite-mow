@@ -1,3 +1,4 @@
+import {FIELD_PAINT,expandingPaint,fieldPaintFor} from '../ui/FieldPaint';
 import type Phaser from 'phaser';
 import type { Enemy } from '../entities/Enemy';
 import type { Player } from '../entities/Player';
@@ -68,7 +69,7 @@ export const BAODIAO_DEF = {
   cooldown: (level: number, stats: PlayerStats) => [2.2, 2.1, 2.0, 1.9, 1.8][lv(level)] * stats.cooldownMul,
   desc: '向远处最强的敌人射出重箭，重创并击退，再穿透身后 2 人；首领、精锐优先',
 };
-interface HeavyArrow { img: Phaser.GameObjects.Image; target: Enemy; spawn: number; damage: number; burst: boolean; pierce: number; hit: Set<number>; ux: number; uy: number; left: number; trail?: Phaser.GameObjects.Sprite; }
+interface HeavyArrow { cast:WeaponHost; img: Phaser.GameObjects.Image; target: Enemy; spawn: number; damage: number; burst: boolean; pierce: number; hit: Set<number>; ux: number; uy: number; left: number; trail?: Phaser.GameObjects.Sprite; }
 const ARROWS = new WeakMap<Player, HeavyArrow[]>();
 /** 黄忠每关状态：上一帧是否神射、静心 3 级的三连重箭是否待发、宝刀未老是否已用（每关一次：每关新建 Player）。 */
 const HZ = new WeakMap<Player, { wasSharp: boolean; fanReady: boolean; eliteSeen: number }>();
@@ -86,16 +87,7 @@ function hzFx(host: WeaponHost, row: number, x: number, y: number, size: number,
   return s;
 }
 function arrowTexture(host: WeaponHost): string {
-  if (sceneOf(host).textures.exists('huangzhong_arrow')) return 'huangzhong_arrow'; // 正式重箭贴图
-  const key = 'huangzhong_heavy_arrow', scene = sceneOf(host);
-  if (scene.textures.exists(key)) return key;
-  const g = scene.make.graphics({ x: 0, y: 0 }, false);
-  g.fillStyle(0xffd27a, .35).fillRect(0, 4, 30, 4);
-  g.fillStyle(0x6a4a24, 1).fillRect(10, 5, 34, 2);
-  g.fillStyle(0xe8c070, 1).fillTriangle(44, 1, 44, 11, 56, 6);
-  g.fillStyle(0xfff2c0, 1).fillTriangle(6, 2, 12, 6, 6, 10);
-  g.generateTexture(key, 56, 12); g.destroy();
-  return key;
+  return sceneOf(host).textures.exists('huangzhong_arrow')?'huangzhong_arrow':'arrow';
 }
 /** 旧选靶（首领 > 精锐 > 最远），已改用统一索敌 smartTarget，保留备查。 */
 export function sniperTarget(host: WeaponHost, range: number): Enemy | null {
@@ -139,19 +131,17 @@ export function baodiaoBehavior(host: WeaponHost, weapon: WeaponState, dt: numbe
       if (e.active && e.isSupplySlot && !a.hit.has(e.spawnId) && Math.hypot(e.x - a.img.x, e.y - a.img.y) <= 12 + e.radius) { a.hit.add(e.spawnId); host.hitEnemy(e, a.damage, time, 'arrow'); continue; }
       if (!alive(e) || a.hit.has(e.spawnId) || (locked && e !== a.target) || Math.hypot(e.x - a.img.x, e.y - a.img.y) > 12 + e.radius) continue;
       const ex = e.x, ey = e.y; // 爆裂以中箭位置为圆心（击退之前）
-      a.hit.add(e.spawnId); host.hitEnemy(e, e.kind === 'boss' ? a.damage * R.heavyBossMul : a.damage, time, 'arrow'); shove(e, a.ux, a.uy, R.heavyArrowKnock);
+      a.hit.add(e.spawnId); a.cast.hitEnemy(e, e.kind === 'boss' ? a.damage * R.heavyBossMul : a.damage, time, 'arrow'); shove(e, a.ux, a.uy, R.heavyArrowKnock);
       // 神射蓄势：每支主箭第一次命中积 1 层（三连扇形的两侧箭 spawn = -1 不算）
       if (a.spawn >= 0 && a.hit.size === 1) pl.passive.onSharpHit(time);
       if (fxD(host)) host.heroFx?.('heavyHit', ex - a.ux * 30, ey - 8 - a.uy * 30, 130, Math.atan2(a.uy, a.ux));
-      else { const flash = host.add.circle(ex, ey - 8, 10, 0xffe6a0, .8).setDepth(42).setBlendMode(1);
-        flash.scene.tweens.add({ targets: flash, radius: 34, alpha: 0, duration: 240, onComplete: () => flash.destroy() }); }
+      else expandingPaint(pl.sprite.scene, 'impact', ex, ey - 8, 20, 68, 42, 240);
       if (a.burst) { // 神射：命中处小范围爆裂
         host.sfx.play('atk_bow_impact');
-        for (const o of host.grid.query(ex, ey, (R.heavyBurstRadius * host.player.passive.rangeMultiplier('baodiao_bow')) + 30)) if (hittable(o) && o !== e && Math.hypot(o.x - ex, o.y - ey) <= (R.heavyBurstRadius * host.player.passive.rangeMultiplier('baodiao_bow')) + o.radius) host.hitEnemy(o, a.damage * R.heavyBurstMul, time, 'arrow');
-        // 神射爆裂：像素爆裂帧是命中特效（不是范围提示），各种提示方案下都播；缺图时旧方案（?hints=old）退回程序化光圈，b 方案留地面裂痕
+        for (const o of host.grid.query(ex, ey, (R.heavyBurstRadius * host.player.passive.rangeMultiplier('baodiao_bow')) + 30)) if (hittable(o) && o !== e && Math.hypot(o.x - ex, o.y - ey) <= (R.heavyBurstRadius * host.player.passive.rangeMultiplier('baodiao_bow')) + o.radius) a.cast.hitEnemy(o, a.damage * R.heavyBurstMul, time, 'arrow');
+        // 神射爆裂：像素爆裂帧是命中特效（不是范围提示），各种提示方案下都播；缺图时旧方案（?hints=old）使用绘制的碎片贴图，b 方案留地面裂痕
         if (HINT_MOCK === 'b') groundScar(e.sprite.scene, ex, ey, (R.heavyBurstRadius * host.player.passive.rangeMultiplier('baodiao_bow')), 'crack');
-        else if (!hzFx(host, HZFX.burst, ex, ey - 6, (R.heavyBurstRadius * host.player.passive.rangeMultiplier('baodiao_bow')) * 2.6, 22, 'huangzhong-burst') && !HINT_MOCK) { const ring = host.add.circle(ex, ey - 6, 12, 0xffd27a, 0).setStrokeStyle(4, 0xffe6a0, .9).setDepth(42);
-        ring.scene.tweens.add({ targets: ring, radius: (R.heavyBurstRadius * host.player.passive.rangeMultiplier('baodiao_bow')), alpha: 0, duration: 300, onComplete: () => ring.destroy() }); }
+        else if (!hzFx(host, HZFX.burst, ex, ey - 6, (R.heavyBurstRadius * host.player.passive.rangeMultiplier('baodiao_bow')) * 2.6, 22, 'huangzhong-burst') && !HINT_MOCK) expandingPaint(pl.sprite.scene, 'chips', ex, ey - 6, 24, R.heavyBurstRadius * host.player.passive.rangeMultiplier('baodiao_bow') * 2, 42, 300);
       }
       if (a.pierce-- <= 0) { a.left = 0; break; }
       a.damage *= R.heavyPierceMul;
@@ -160,6 +150,8 @@ export function baodiaoBehavior(host: WeaponHost, weapon: WeaponState, dt: numbe
   }
   weapon.cooldownLeft -= dt;
   if (weapon.cooldownLeft > 0) return;
+
+  host=host.beginAttack?.()??host;
   const target = smartTarget(host, R.heavyArrowRange);
   if (!target) return;
   const level = weapon.level;
@@ -168,19 +160,24 @@ export function baodiaoBehavior(host: WeaponHost, weapon: WeaponState, dt: numbe
   // 静心：神射中重箭伤害 +20/22/25%（补回去掉「百步」后的前期单体）
   const damage = BAODIAO_DEF.damage(level, pl.stats) * g.damageMultiplier(time) * (sharp && g.masteries.jingxin ? 1 + R.jingxinSharpMul[g.masteries.jingxin - 1] : 1);
   pl.faceDirection(cardinal(ux, uy), 200);
-  if (sharp && time >= pl.nextSkillAction && pl.playAction('skill', ux < 0 ? 'left' : 'right')) pl.nextSkillAction = time + 4000; else pl.playAction('attack', ux < 0 ? 'left' : 'right');
+  if (sharp && time >= pl.nextSkillAction && pl.playAction('skill', ux < 0 ? 'left' : 'right')) pl.nextSkillAction = time + 4000;
   // 神射箭带金色拖光（像素帧）
-  const trail = (): Phaser.GameObjects.Sprite | undefined => { const t = sharp ? hzFx(host, HZFX.trail, pl.x, pl.y - 10, 90, 18, 'huangzhong-trail', 1500) : null; return t?.setDisplaySize(96, 40) ?? undefined; };
-  list.push({ img: host.add.image(pl.x, pl.y - 10, arrowTexture(host)).setDisplaySize(58, 15).setDepth(41).setName('huangzhong-heavy-arrow').setBlendMode(sharp ? 1 : 0),
-    target, spawn: target.spawnId, damage, burst: sharp, pierce: R.heavyPierce, hit: new Set(), ux: ux / d, uy: uy / d, left: R.heavyArrowRange + 120, trail: trail() });
+  const arrowArt = (angle: number) => {
+    const img = host.add.image(pl.x, pl.y - 10, arrowTexture(host)).setDisplaySize(58, 15)
+      .setRotation(angle).setDepth(41).setName('huangzhong-heavy-arrow').setBlendMode(sharp ? 1 : 0);
+    const trail = sharp ? hzFx(host, HZFX.trail, img.x - Math.cos(angle) * 26, img.y - Math.sin(angle) * 26, 90, 18, 'huangzhong-trail', 1500) : null;
+    return { img, trail: trail?.setDisplaySize(96, 40).setRotation(angle) };
+  };
+  const a0 = Math.atan2(uy, ux);
+  list.push({ cast:host, ...arrowArt(a0),
+    target, spawn: target.spawnId, damage, burst: sharp, pierce: R.heavyPierce, hit: new Set(), ux: ux / d, uy: uy / d, left: R.heavyArrowRange + 120 });
   // 静心 3 级：进入神射后的第一箭化为扇形三连重箭（两侧各一支，每支 70%、都带爆裂；两侧箭不追踪，打路上的敌人）
   if (sharp && st.fanReady) {
     st.fanReady = false;
-    const a0 = Math.atan2(uy, ux);
     for (const side of [-1, 1]) {
       const a = a0 + side * R.fanSpreadRad;
-      list.push({ img: host.add.image(pl.x, pl.y - 10, arrowTexture(host)).setDisplaySize(58, 15).setDepth(41).setName('huangzhong-heavy-arrow').setBlendMode(1),
-        target, spawn: -1, damage: damage * R.fanMul, burst: true, pierce: 0, hit: new Set(), ux: Math.cos(a), uy: Math.sin(a), left: R.heavyArrowRange + 120, trail: trail() });
+      list.push({ cast:host, ...arrowArt(a),
+        target, spawn: -1, damage: damage * R.fanMul, burst: true, pierce: 0, hit: new Set(), ux: Math.cos(a), uy: Math.sin(a), left: R.heavyArrowRange + 120 });
     }
     list[list.length - 3].damage = damage * R.fanMul;
   }
@@ -197,27 +194,17 @@ export const DANGYANG_DEF = {
   cooldown: (level: number, stats: PlayerStats) => [1.4, 1.4, 1.35, 1.3, 1.25][lv(level)] * stats.cooldownMul,
   desc: '朝前大喝，一道越推越宽的弧形声浪向前推进，伤害并一路推后敌人',
 };
-interface Wave { x: number; y: number; a: number; half: number; r: number; max: number; damage: number; hit: Set<number>; g: Phaser.GameObjects.Graphics; sprite: boolean; }
+interface Wave { cast:WeaponHost; x: number; y: number; a: number; half: number; r: number; max: number; damage: number; hit: Set<number>; g: Phaser.GameObjects.Graphics; sprite: boolean; }
 interface Bridge { x: number; y: number; until: number; g: Phaser.GameObjects.Graphics; }
 const WAVES = new WeakMap<Player, { waves: Wave[]; bridges: Bridge[] }>();
 /** 丈八蛇矛矛影：正式手绘 zhangfei_spear 以握柄为轴扫过半圈（断桥时扫一整圈）；缺图时退回程序画的蜿蜒矛身（兜底）。 */
 function serpentSpear(host: WeaponHost, x: number, y: number, a: number, full: boolean): void {
   const from = full ? a - Math.PI : a - .9, to = full ? a + Math.PI : a + .9;
-  if (sceneOf(host).textures.exists('zhangfei_spear')) { // 正式蛇矛贴图：以握柄为轴扫过
-    const sp = host.add.image(x, y, 'zhangfei_spear').setOrigin(.08, .5).setDisplaySize(84, 35).setRotation(from).setDepth(41).setName('zhangfei-spear');
-    sp.scene.tweens.add({ targets: sp, rotation: to, duration: full ? 280 : 170, ease: 'Sine.easeOut', onComplete: () => sp.scene.tweens.add({ targets: sp, alpha: 0, duration: 100, onComplete: () => sp.destroy() }) });
-    return; // 2026-11-17：去掉程序画的橙色弧形拖影
-  }
-  const g = host.add.graphics({ x, y }).setDepth(41).setName('zhangfei-spear'), L = 70;
-  g.lineStyle(4, 0x3a2a1a, 1); g.beginPath(); g.moveTo(0, 0);
-  for (let i = 1; i <= 14; i++) { const t = i / 14; g.lineTo(t * L, Math.sin(t * Math.PI * 3) * 4 * (1 - t * .5)); } g.strokePath();
-  g.fillStyle(0xd8dde4, 1).fillTriangle(L, -7, L, 7, L + 26, Math.sin(Math.PI * 3) * 2); // 蛇形矛尖
-  g.lineStyle(2, 0xffb060, .9).lineBetween(L + 2, 0, L + 22, 0);
-  g.fillStyle(0xc0281e, 1).fillCircle(L - 2, 0, 4); // 红缨
-  g.setRotation(from);
-  g.scene.tweens.add({ targets: g, rotation: to, duration: full ? 320 : 180, ease: 'Sine.easeOut', onComplete: () => g.scene.tweens.add({ targets: g, alpha: 0, duration: 120, onComplete: () => g.destroy() }) });
-  const ghost = host.add.graphics({ x, y }).setDepth(40.5); ghost.lineStyle(10, 0xffb060, .25).beginPath().arc(0, 0, L + 10, from, to).strokePath();
-  ghost.scene.tweens.add({ targets: ghost, alpha: 0, duration: 260, onComplete: () => ghost.destroy() });
+  const painted=sceneOf(host).textures.exists('zhangfei_spear');
+  const sp=host.add.image(x,y,painted?'zhangfei_spear':FIELD_PAINT,painted?undefined:'spear')
+    .setOrigin(.08,.5).setDisplaySize(84,35).setRotation(from).setDepth(41).setName('zhangfei-spear');
+  sp.scene.tweens.add({targets:sp,rotation:to,duration:full?280:170,ease:'Sine.easeOut',
+    onComplete:()=>sp.scene.tweens.add({targets:sp,alpha:0,duration:100,onComplete:()=>sp.destroy()})});
 }
 export const dangyangHalfAngle = (level: number): number => (level >= 3 ? 45 : 35) * Math.PI / 180;
 export function dangyangBehavior(host: WeaponHost, weapon: WeaponState, dt: number, time: number): void {
@@ -229,12 +216,12 @@ export function dangyangBehavior(host: WeaponHost, weapon: WeaponState, dt: numb
       if (!hittable(e)) continue;
       const dx = e.x - w.x, dy = e.y - w.y, d = Math.hypot(dx, dy) || 1, off = Math.abs(Math.atan2(Math.sin(Math.atan2(dy, dx) - w.a), Math.cos(Math.atan2(dy, dx) - w.a)));
       if (off > w.half || d > w.r + e.radius || d < w.r - 40) continue;
-      if (!w.hit.has(e.spawnId)) { w.hit.add(e.spawnId); host.hitEnemy(e, w.damage, time, 'melee'); } // 命中即由 hitEnemy 计入怒气
+      if (!w.hit.has(e.spawnId)) { w.hit.add(e.spawnId); w.cast.hitEnemy(e, w.damage, time, 'melee'); } // 命中即由 hitEnemy 计入怒气
       shove(e, dx / d, dy / d, R.roarWavePush * dt * 60);
     }
     w.g.clear();
     const fade = 1 - w.r / w.max;
-    if (!w.sprite) for (let k = 0; k < 3; k++) { const rr = w.r - k * 14; if (rr <= 8) continue; w.g.lineStyle(7 - k * 2, k ? 0xffb060 : 0xff6a3a, .85 * fade).beginPath().arc(w.x, w.y, rr, w.a - w.half, w.a + w.half).strokePath(); }
+    if(!w.sprite)fieldPaintFor(w.g).stamp('slash',w.x+Math.cos(w.a)*w.r,w.y+Math.sin(w.a)*w.r,18,w.r*Math.sin(w.half)*2,w.a,fade);
     if (w.r >= w.max || host.over) { w.g.destroy(); st.waves.splice(i, 1); }
   }
   // 据水断桥：3 秒内敌人进不来
@@ -250,6 +237,8 @@ export function dangyangBehavior(host: WeaponHost, weapon: WeaponState, dt: numb
   }
   weapon.cooldownLeft -= dt;
   if (weapon.cooldownLeft > 0) return;
+
+  host=host.beginAttack?.()??host;
   const g = pl.growth, level = weapon.level, max = (level >= 5 ? 260 : 220) * (1 + .12 * g.masteries.wanrendi) * host.player.passive.rangeMultiplier('dangyang_roar'); // 智力范围加成
   const target = smartTarget(host, max);
   if (!target) return;
@@ -268,16 +257,16 @@ export function dangyangBehavior(host: WeaponHost, weapon: WeaponState, dt: numb
     }
     host.heroFx?.('roar', pl.x, pl.y - 10, (R.roarRadius * host.player.passive.rangeMultiplier('dangyang_roar')) * 1.7); // 2026-11-17「太夸张」：2.6 → 1.7
     const bg = host.add.graphics().setDepth(18.8).setName('zhangfei-bridge');
-    if (SHOW_OWN_RANGE_FX) bg.fillStyle(0xff8a3c, .12).fillCircle(pl.x, pl.y, (R.bridgeRadius * host.player.passive.rangeMultiplier('dangyang_roar')));
-    if (HINT_MOCK === 'b') groundScar(bg.scene, pl.x, pl.y, (R.bridgeRadius * host.player.passive.rangeMultiplier('dangyang_roar')), 'crack', 0, 360); // 断桥区：默认只铺淡淡一层，?rings=1 时加描边范围圈
-    if (SHOW_RANGE_RINGS) bg.lineStyle(4, 0xffb060, .8).strokeCircle(pl.x, pl.y, (R.bridgeRadius * host.player.passive.rangeMultiplier('dangyang_roar')));
+    const radius=R.bridgeRadius*host.player.passive.rangeMultiplier('dangyang_roar');
+    if(SHOW_OWN_RANGE_FX || SHOW_RANGE_RINGS)fieldPaintFor(bg).stamp('ring',pl.x,pl.y,radius*2,radius*2,0,.66);
+    if(HINT_MOCK==='b')groundScar(bg.scene,pl.x,pl.y,radius,'crack',0,360);
     st.bridges.push({ x: pl.x, y: pl.y, until: time + R.bridgeMs + 500 * g.masteries.dahe, g: bg });
     host.cameras.main.shake(120, .003);
   } else pl.playAction('attack', Math.cos(a) < 0 ? 'left' : 'right');
   serpentSpear(host, pl.x, pl.y - 8, a, !!cast.bridge);
   const sprite = fxD(host); // 正式声浪序列帧（朝右，按出手方向旋转）；判定仍由下面的弧形声浪负责
   if (sprite) host.heroFx?.('roarWave', pl.x + Math.cos(a) * (max * .4), pl.y - 8 + Math.sin(a) * (max * .4), max * .72, a); // 2026-11-17「太夸张」：1.05 → 0.72，并调淡调短
-  st.waves.push({ x: pl.x + Math.cos(a) * 46, y: pl.y - 4 + Math.sin(a) * 46, a, half: dangyangHalfAngle(level), r: 24, max, damage, hit: new Set(), g: host.add.graphics().setDepth(41).setName('zhangfei-wave'), sprite });
+  st.waves.push({ cast:host, x: pl.x + Math.cos(a) * 46, y: pl.y - 4 + Math.sin(a) * 46, a, half: dangyangHalfAngle(level), r: 24, max, damage, hit: new Set(), g: host.add.graphics().setDepth(41).setName('zhangfei-wave'), sprite });
   weapon.cooldownLeft = Math.max(.3, DANGYANG_DEF.cooldown(level, pl.stats) / g.attackSpeedMultiplier(time));
 }
 
@@ -326,16 +315,17 @@ function landSlam(host: WeaponHost, x: number, y: number, radius: number, damage
   // 落地：一小团像素扬尘碎石（2026-11-16 用户：「砸下来的特效太夸张了」→ 尺寸减半、0.25 秒播完、半透明、不震屏）；名字 machao-land-fx 供测试检查；缺图时退回程序化尘点
   const landFx = mcFx(host, MCFX.land, x, y - 4, radius * 1.3, radius * 1.3, 24, 'machao-land-fx', 0, 1, 40);
   landFx?.setAlpha(.8);
-  if (!HINT_MOCK) { const ring = host.add.circle(x, y, 10, 0xffe08a, 0).setStrokeStyle(5, 0xffd27a, .9).setDepth(41).setName('machao-land');
-  ring.scene.tweens.add({ targets: ring, radius, alpha: 0, duration: 260, onComplete: () => ring.destroy() }); }
+  if (!HINT_MOCK) expandingPaint(host.player.sprite.scene, 'impact', x, y, 20, radius * 2, 41, 260).setName('machao-land');
   else if (HINT_MOCK === 'b') groundScar(host.player.sprite.scene, x, y, radius, 'crack');
-  if (!landFx) for (let k = 0; k < 6; k++) { const a = k * Math.PI / 3 + Math.random() * .4, dust = host.add.circle(x, y, 4, 0xb89a6a, .8).setDepth(40).setName('machao-land-fx');
+  if (!landFx) for (let k = 0; k < 6; k++) { const a = k * Math.PI / 3 + Math.random() * .4, dust = host.add.image(x, y, FIELD_PAINT, 'chips').setDisplaySize(12, 9).setAlpha(.8).setDepth(40).setName('machao-land-fx');
     dust.scene.tweens.add({ targets: dust, x: x + Math.cos(a) * radius * .8, y: y + Math.sin(a) * radius * .5, alpha: 0, duration: 360, onComplete: () => dust.destroy() }); }
   if (echo) host.time.delayedCall(260, () => { if (!host.over) landSlam(host, x, y, radius * 1.2, damage * .5, host.combatNow, false); });
 }
 export function zhanjinBehavior(host: WeaponHost, weapon: WeaponState, dt: number, time: number): void {
   weapon.cooldownLeft -= dt;
   if (weapon.cooldownLeft > 0) return;
+
+  host=host.beginAttack?.()??host;
   const pl = host.player, g = pl.growth, level = weapon.level;
   const target = smartTarget(host, R.liftRange);
   if (!target) return;
@@ -423,10 +413,8 @@ export const SHUANGGU_DEF = {
 };
 export const shuangguSplash = (level: number, taoyuan: number): number => R.crossSplash + (level >= 3 ? 10 : 0) + 10 * taoyuan;
 function crossFx(host: WeaponHost, x: number, y: number, size: number, color: number): void {
-  const g = host.add.graphics().setDepth(42).setName('liubei-cross');
-  g.lineStyle(5, color, .95).lineBetween(x - size, y - size, x + size, y + size).lineBetween(x - size, y + size, x + size, y - size);
-  g.lineStyle(2, 0xffffff, .9).lineBetween(x - size * .7, y - size * .7, x + size * .7, y + size * .7).lineBetween(x - size * .7, y + size * .7, x + size * .7, y - size * .7);
-  g.scene.tweens.add({ targets: g, alpha: 0, scale: 1.15, duration: 220, onComplete: () => g.destroy() });
+  const g=host.add.image(x,y,FIELD_PAINT,'impact').setDisplaySize(size*2,size*2).setTint(color).setDepth(42).setName('liubei-cross');
+  g.scene.tweens.add({targets:g,alpha:0,duration:220,onComplete:()=>g.destroy()});
 }
 /** 刘备仁德触发后的攻速加成截止时间（每个主将一份）。 */
 const LIUBEI_HASTE = new WeakMap<Player, number>();
@@ -434,6 +422,8 @@ export const liubeiHasteActive = (p: Player, now: number): boolean => (LIUBEI_HA
 export function shuangguBehavior(host: WeaponHost, weapon: WeaponState, dt: number, time: number): void {
   weapon.cooldownLeft -= dt;
   if (weapon.cooldownLeft > 0) return;
+
+  host=host.beginAttack?.()??host;
   const pl = host.player, g = pl.growth, level = weapon.level, range = R.swordsRange;
   const foes = host.grid.query(pl.x, pl.y, range + 30).filter(e => alive(e) && Math.hypot(e.x - pl.x, e.y - pl.y) <= range + e.radius)
     .sort((a, b) => Math.hypot(a.x - pl.x, a.y - pl.y) - Math.hypot(b.x - pl.x, b.y - pl.y));

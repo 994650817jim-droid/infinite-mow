@@ -22,6 +22,7 @@ import {checkWorld,ACHIEVEMENTS,unlockedMap} from '../systems/Achievements';
 import {HomeHeroPicker} from '../ui/HomeHeroPicker';
 import {dongzhuoStageUnlocked,dongzhuoStagePlayable,nextDongzhuoStage,yellowStageUnlocked,yellowStagePlayable,loadWorld,worldUnlocked,alertLossWarning} from '../world/WorldStore';
 import Phaser from 'phaser';
+import { warbandLocation } from '../systems/WarbandSession';
 import { coopSocketUrl } from '../coop/protocol';
 import {CUTSCENE_PREVIEW} from '../data/cutscenes';
 import { WAR, ensureWarTextures, warFrame } from '../ui/WarStyle';
@@ -33,6 +34,7 @@ import { chapterOneCleared, chapterUnlocked, isChapterTestRun } from '../systems
 import { FONT, TITLE_FONT, HEADING_FONT, GAME_HEIGHT as H, GAME_WIDTH as W, IS_DESKTOP as D, switchLayout } from '../config';
 import { lqDivider, lqFloat, lqHitBox, lqPanel, lqSkin } from '../ui/LacquerKit';
 import { buildSettingsPanel, type SettingSpec } from '../ui/SettingsPanel';
+import {isEnglish,switchLanguage} from '../i18n/language';
 import { BARKS_LABEL, heroBarks, setHeroBarks, type HeroBarks, SCHOOL_HINT_LABEL, schoolHint, setSchoolHint, type SchoolHint, ORDERS_PANEL_LABEL, ordersPanelSetting, setOrdersPanelSetting, type OrdersPanelSetting } from '../systems/BattleSettings';
 import { CHAPTER_SCENES, openChapterSelect } from '../ui/ChapterSelect';
 import { requestDirectDepart } from '../systems/DirectDepart';
@@ -202,12 +204,18 @@ export class MenuScene extends Phaser.Scene {
     const shade=this.add.graphics();shade.fillStyle(0x100b08,.14).fillRect(0,0,W,H);for(let y=0;y<H;y+=8){const a=y<H*.24?.36*(1-y/(H*.24)):y>H*.55?.82*(y-H*.55)/(H*.45):0;if(a>0)shade.fillStyle(0x100b08,a).fillRect(0,y,W,8);}
     if(D){const titleShade=this.add.graphics();for(let i=0;i<40;i++){const k=i/40;titleShade.fillStyle(0x0f0a06,.02+k*.012).fillEllipse(230,92,430*(1-k*.8),150*(1-k*.8));}}
     // 2026-11-17 用户定水墨标题字（「这个可以」）：assets/ui/title_wordmark.webp（tools/logo-wordmark.mjs HALO=1 排出，带米色晕光，深底上也看得清）；缺图时退回文字标题
-    if(this.textures.exists('title_wordmark')){const tw=D?240:140,tm=this.add.image(D?230:W/2,D?64:108+this.padY,'title_wordmark').setName('home-title-wordmark');tm.setScale(tw/tm.width);this.textures.get('title_wordmark').setFilter(Phaser.Textures.FilterMode.LINEAR);}
+    if(isEnglish()){
+      text(D?230:W/2,D?34:91+this.padY,'THREE KINGDOMS',D?15:12,'#e6c88c').setLetterSpacing(3);
+      text(D?230:W/2,D?68:117+this.padY,'Endless War',D?43:31,'#efd399').setFontFamily('Georgia, serif').setShadow(0,2,'#130a05',3,true,true).setName('home-title-wordmark');
+    }else if(this.textures.exists('title_wordmark')){const tw=D?240:140,tm=this.add.image(D?230:W/2,D?64:108+this.padY,'title_wordmark').setName('home-title-wordmark');tm.setScale(tw/tm.width);this.textures.get('title_wordmark').setFilter(Phaser.Textures.FilterMode.LINEAR);}
     else{text(D?230:W/2,D?22:84+this.padY,'三  国',D?26:20,'#e6c88c').setFontFamily(TITLE_FONT).setLetterSpacing(10).setShadow(0,2,'#130a05',2,true,true);
     text(D?230:W/2,D?58:112+this.padY,'乱世千军',D?52:36,'#efd399').setFontFamily(TITLE_FONT).setLetterSpacing(4).setShadow(0,3,'#130a05',2,true,true);}
     const west=this.selectedChapter==='hulao',save=loadWorld(),info=west?DONGZHUO_STAGES[this.selectedWestStage-1]:YELLOW_STAGES[this.selectedStage-1];
     // 2026-11-17 用户「不需要太多字」：电脑版去掉标题下题词、右侧章名 / 关名 / 简介（点「匡扶汉室」进章节选择看进度）
     if(!D)text(W/2,148+this.padY,west?'汉末烽烟 · 诸侯并起，挥师讨董':'苍天已乱 · 黄巾四起，义军初兴',16,'#d0bea1').setShadow(0,1,'#0b0604',4,true,true);
+    const language=text(12,D?17:22+this.padY,isEnglish()?'简体中文':'English',14,'#f4dfb5')
+      .setOrigin(0,.5).setPadding(9,8).setBackgroundColor('#281d15').setName('home-language').setInteractive({useHandCursor:true});
+    language.on('pointerup',()=>switchLanguage(isEnglish()?'zh':'en'));
     const cx=D?W*.73:W/2;
     if(!D){const readingShade=this.add.graphics();for(let i=0;i<48;i++){const t=i/48;readingShade.fillStyle(0x0f0c09,.018+t*.01).fillEllipse(cx,D?160:758+this.padY,(D?440:W-12)*(1-t*.85),(D?230:176)*(1-t*.85));}if(D){readingShade.lineStyle(1,0xc9a66a,.45).lineBetween(cx-110,178,cx-12,178).lineBetween(cx+12,178,cx+110,178).fillStyle(0xd8b676,.8).fillRect(cx-4,174,8,8);}
     text(cx,D?104:26+this.padY,west?'第二章 · 讨伐董卓':'第一章 · 黄巾之乱',15,'#e4c38d');
@@ -231,10 +239,11 @@ export class MenuScene extends Phaser.Scene {
       const from=heroEntry.y,to=entryY(next);this.tweens.addCounter({from:0,to:1,duration:380,ease:'Cubic.easeInOut',onUpdate:tw=>heroEntry.setY(from+(to-from)*(tw.getValue()??0))});});
     // 底部一行：存档 · 图鉴 · 战役回顾 · 设置（· 退出游戏，仅桌面版）——11-22 用户「这四个也要设计一下」：改成一组小图标按钮（homeNavIcon），在两颗水墨按钮下方等距排开
     const coop = !!coopSocketUrl();
-    const navItems=(IS_DESKTOP_APP?5:4)+(coop?1:0);
+    const navItems=(IS_DESKTOP_APP?5:4)+(coop?1:0)+1;
     const navX=(k:number)=>D?cx+(k-(navItems-1)/2)*(navItems>5?68:navItems>4?76:92):W*((k+.5)/navItems);
     const navRowY=D?490:918+this.padY;
     this.homeSaveButton(navX(0),navRowY);
+    this.homeNavIcon(navX(navItems-1),navRowY,{name:'home-warband',label:'演武',icon:'ach_all_heroes',onClick:()=>location.assign(warbandLocation(CHARACTERS[this.selectedChar].id))});
     if(coop)this.homeNavIcon(navX(4),navRowY,{name:'home-coop',label:'联机',icon:'ach_all_heroes',onClick:()=>this.scene.start('CoopScene')});
     if(IS_DESKTOP_APP)this.homeQuitButton(navX(coop?5:4),navRowY);
     // 战役回顾：乱世编年（已平定的关显示史录，未打到的锁住）；“前往选关”沿用原入口。
@@ -346,8 +355,10 @@ export class MenuScene extends Phaser.Scene {
   private homeNavIcon(x:number,y:number,o:{name:string;label:string;icon:string;onClick:()=>void;color?:string}):void{
     const size=D?36:34,labelY=y+size/2+(D?13:14),dim=0xcbbda4,color=o.color??'#d6c098',lit='#fff1c8';
     const icon=this.textures.exists(o.icon)?this.add.image(x,y,o.icon).setDisplaySize(size,size).setTint(dim).setName(o.name+'-icon'):null,base=icon?.scale??1;
-    const label=this.add.text(x,labelY,o.label,{fontFamily:FONT,fontSize:(D?13:15)+'px',color,resolution:2}).setOrigin(.5).setLetterSpacing(o.label.length>2?1:4).setStroke('#120904',3).setShadow(0,1,'#000000',3,true,true).setName(o.name+'-label');
-    const top=y-size/2-4,bottom=labelY+11,hit=this.add.zone(x,(top+bottom)/2,Math.max(size,label.width)+18,bottom-top).setInteractive({useHandCursor:true}).setName(o.name);
+    const label=this.add.text(x,labelY,o.label,{fontFamily:FONT,fontSize:(D?13:15)+'px',color,resolution:2}).setOrigin(.5).setLetterSpacing(isEnglish()?0:o.label.length>2?1:4).setStroke('#120904',3).setShadow(0,1,'#000000',3,true,true).setName(o.name+'-label');
+    if(isEnglish() && label.width>(D?56:65))label.setScale((D?56:65)/label.width);
+    const top=y-size/2-4,bottom=labelY+11,navWidth=Math.max(size,label.displayWidth)+(isEnglish()?8:18);
+    const hit=this.add.zone(x,(top+bottom)/2,isEnglish()?Math.max(D?56:64,navWidth):navWidth,bottom-top).setInteractive({useHandCursor:true}).setName(o.name);
     const set=(lift:number,on:boolean)=>{const parts=icon?[icon,label]:[label];this.tweens.killTweensOf(parts);
       if(icon){this.tweens.add({targets:icon,y:y-lift,scale:base*(on?1.08:1),duration:140,ease:'Quad.easeOut'});icon.setTint(on?0xffffff:dim);}
       this.tweens.add({targets:label,y:labelY-lift,duration:140,ease:'Quad.easeOut'});label.setColor(on?lit:color);};
@@ -416,8 +427,8 @@ export class MenuScene extends Phaser.Scene {
     const line=this.add.graphics();line.lineStyle(1,0xc9a35e,.35).lineBetween(x0+24,fy-26,x0+pw-24,fy-26);modal.add(line);
     const replay=this.add.text(0,0,'重看开场',{fontFamily:HEADING_FONT,fontSize:'14px',color:'#e8d3a6',resolution:2}).setInteractive({useHandCursor:true}).setName('settings-opening-replay');
     replay.on('pointerdown',()=>{modal.destroy();this.scene.start('OpeningScene',{next:'MenuScene'});});
-    let bx=x0+24;const place=(t:Phaser.GameObjects.Text,w:number,tone:'gold'|'quiet')=>{btn(t,bx+w/2,w,tone);bx+=w+10;};
-    place(replay,92,'quiet');place(tutorialReplayLink(this,0,0),160,'quiet');place(hotkeySettingsLink(this,0,0,600),96,'quiet');
+    let bx=x0+24;const place=(t:Phaser.GameObjects.Text,w:number,tone:'gold'|'quiet')=>{btn(t,bx+w/2,w,tone);bx+=w+(isEnglish()?6:10);};
+    place(replay,isEnglish()?126:92,'quiet');place(tutorialReplayLink(this,0,0),isEnglish()?138:160,'quiet');place(hotkeySettingsLink(this,0,0,600),isEnglish()?115:96,'quiet');
     if(desk&&app){const quit=this.add.text(0,0,'退出游戏',{fontFamily:HEADING_FONT,fontSize:'14px',color:'#e8d3a6',resolution:2}).setInteractive({useHandCursor:true}).setName('settings-quit');
       quit.on('pointerdown',()=>{if(quit.getData('confirm'))app.quit();else quit.setData('confirm',true).setText('再点退出');});place(quit,90,'quiet');}
     const close=this.add.text(0,0,'返回',{fontFamily:HEADING_FONT,fontSize:'16px',color:'#e8d3a6',resolution:2}).setInteractive({useHandCursor:true}).setName('settings-close').setData('padDefault',true).on('pointerdown',()=>modal.destroy());
@@ -449,11 +460,14 @@ export class MenuScene extends Phaser.Scene {
           const sk=lqSkin(this,b,b,()=>({w:30,h:28}),{tone:'quiet'});lqHitBox(b,30,28);modal.add([sk.gfx,b]);}
         return value;
       }
-      const y=rowY(i),value=label(W/2,y,name+'  '+get(),desk?18:20).setName('settings-row-'+i);
-      const plate=this.add.graphics();plate.fillStyle(0x3a2616,.45).fillRoundedRect(W/2-(desk?140:112),y-(desk?17:24),desk?280:224,desk?34:48,6).lineStyle(1,0xc9a35e,.35).strokeRoundedRect(W/2-(desk?140:112),y-(desk?17:24),desk?280:224,desk?34:48,6);modal.add([plate,value]);
-      for(const dir of [-1,1]){const b=label(W/2+dir*(desk?172:146),y,dir<0?arrows[0]:arrows[1],desk?22:26).setInteractive({useHandCursor:true}).setName(`settings-row-${i}-${dir<0?'dec':'inc'}`);
-        b.setData('padAdjust',(d:number)=>{step(d);value.setText(name+'  '+get());}).on('pointerdown',()=>{step(dir);value.setText(name+'  '+get());});
-        const bw=desk?44:52,bh=desk?34:48,sk=lqSkin(this,b,b,()=>({w:bw,h:bh}));lqHitBox(b,bw,bh);modal.add([sk.gfx,b]);}
+      const separate=isEnglish()&&!desk,halfWidth=desk?140:separate?134:112,pad=10;
+      const read=()=>separate?get():name+'  '+get();
+      const y=rowY(i),value=label(separate?W/2+halfWidth-pad:W/2,y,read(),desk?18:separate?17:20).setName('settings-row-'+i);
+      const plate=this.add.graphics();plate.fillStyle(0x3a2616,.45).fillRoundedRect(W/2-halfWidth,y-(desk?17:24),halfWidth*2,desk?34:48,6).lineStyle(1,0xc9a35e,.35).strokeRoundedRect(W/2-halfWidth,y-(desk?17:24),halfWidth*2,desk?34:48,6);modal.add([plate,value]);
+      if(separate){modal.add(label(W/2-halfWidth+pad,y,name,18).setOrigin(0,.5));value.setOrigin(1,.5).setColor('#f3d391');}
+      for(const dir of [-1,1]){const b=label(W/2+dir*(desk?172:separate?169:146),y,dir<0?arrows[0]:arrows[1],desk?22:26).setInteractive({useHandCursor:true}).setName(`settings-row-${i}-${dir<0?'dec':'inc'}`);
+        b.setData('padAdjust',(d:number)=>{step(d);value.setText(read());}).on('pointerdown',()=>{step(dir);value.setText(read());});
+        const bw=desk?44:52,bh=desk?34:48,sk=lqSkin(this,b,b,()=>({w:bw,h:bh}));lqHitBox(b,separate?60:bw,separate?54:bh);modal.add([sk.gfx,b]);}
       return value;
     };
     ['音乐','音效'].forEach((name,i)=>{const key=i?'im_sfx_vol':'im_bgm_vol';let volume= i?90:40;try{volume=Number(localStorage.getItem(key)??volume);}catch{}

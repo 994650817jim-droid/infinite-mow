@@ -1,5 +1,5 @@
 import {TACTICS,TAG_NAMES,tacticDescription,tacticSchool,tacticGeneral,type TacticId,type BuildTag} from './builds';
-import {SCHOOLS,SCHOOL_IDS,OFFER,heroAffinity} from './schools';
+import {SCHOOLS,SCHOOL_IDS,TIER_STEPS,OFFER,heroAffinity} from './schools';
 import {COMBOS,COMBO_AT} from './schoolCombos';
 import { BALANCE } from '../config';
 import type { Player } from '../entities/Player';
@@ -155,10 +155,10 @@ function newWeaponOption(id: WeaponId): UpgradeOption {
   };
 }
 
-function shuffle<T>(arr: T[]): T[] {
+function shuffle<T>(arr: T[], random = Math.random): T[] {
   const out = arr.slice();
   for (let i = out.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(Math.random() * (i + 1));
+    const j = Math.floor(random() * (i + 1));
     [out[i], out[j]] = [out[j], out[i]];
   }
   return out;
@@ -267,26 +267,40 @@ export function schoolLabel(tag:BuildTag,tags:Record<BuildTag,number>,_learned=f
 /** 只从当前角色可用的局内成长中抽取三张唯一奖励；绝不授予其他武将的武器。 */
 /** 新卡来源（五段主线关由 GameScene 给，systems/LevelCards）：战法位按概率换新卡；核心位只剩固本培元时也换。 */
 export interface NewCardSource { replaceChance: number; draw: (n: number) => UpgradeOption[] }
-export function buildUpgradeOptions(player: Player, weapons: WeaponState[], growth: RunGrowth = player.growth, extra?: NewCardSource): UpgradeOption[] {
+export function buildUpgradeOptions(player: Player, weapons: WeaponState[], growth: RunGrowth = player.growth, extra?: NewCardSource, random = Math.random): UpgradeOption[] {
   const pool: UpgradeOption[] = [];
   const ownWeaponId = getCharacter(growth.character).startWeapon;
   const ownWeapon = weapons.find(weapon => weapon.id === ownWeaponId);
-  if (ownWeapon && ownWeapon.level < WEAPON_DEFS[ownWeaponId].maxLevel) pool.push(weaponUpgrade(ownWeapon, player));
+  if (ownWeapon && ownWeapon.level < WEAPON_DEFS[ownWeaponId].maxLevel) {
+    const rank=ownWeapon.level;
+    pool.push({...weaponUpgrade(ownWeapon,player),available:()=>ownWeapon.level===rank && ownWeapon.level<WEAPON_DEFS[ownWeaponId].maxLevel});
+  }
   // 兵器专职：已选分支且本章开放了 Lv6 / 7 → 沿分支加深
   const myBranch = ownWeapon ? branchById(ownWeapon.branch) : undefined;
-  if (ownWeapon && myBranch && (ownWeapon.over ?? 0) < WEAPON_OVER.cap) pool.push(overOption(ownWeapon, myBranch, growth.character));
-  for (const id of Object.keys(MARTIALS) as MasteryId[]) if (growth.canLearn(id)) pool.push(martialOption(id,growth.masteryRank(id)));
+  if (ownWeapon && myBranch && (ownWeapon.over ?? 0) < WEAPON_OVER.cap) {
+    const rank=ownWeapon.over ?? 0;
+    pool.push({...overOption(ownWeapon,myBranch,growth.character),available:()=>ownWeapon.branch===myBranch.id && (ownWeapon.over ?? 0)===rank && rank<WEAPON_OVER.cap});
+  }
+  for (const id of Object.keys(MARTIALS) as MasteryId[]) if (growth.canLearn(id)) {
+    const rank=growth.masteryRank(id);
+    pool.push({...martialOption(id,rank),available:()=>growth.canLearn(id) && growth.masteryRank(id)===rank});
+  }
   // 属性点改为每次升级自动 +1（Player.gainXp），三选一不再出现「通脉修习」
   // Reserve a core progression choice whenever one remains available.
-  const core=pool.length?shuffle(pool)[0]:undefined;
+  const core=pool.length?shuffle(pool,random)[0]:undefined;
   const b=growth.build,tags=b.tags();
   if(canOfferRejuvenation(player))pool.push(potionOption('rejuvenation'));
   // 战法卡（流派重做：三选一 = 1 张本命 / 武艺 + 2 张战法）；卸力 / 以战养战是「基础成长」，不占战法卡位
   const tacticCards:UpgradeOption[]=[];
+  const majors=b.majors();
   for(const id of Object.keys(TACTICS)as TacticId[])if(b.canLearn(id)){
     const d=TACTICS[id],n=b.rank(id)+1,school=tacticSchool(id);
     if(school==='formation'&&!mechOpen('squad'))continue; // 兵阵战法（协击 / 整军 / 破围令 / 守望）管的是士兵：部曲（1-2）开放前不出卡（总制作人试玩 11-20：1-1 出了「守望」） // 精研 Lv4 / 5（按章开放）显示实际等级
-    const option:UpgradeOption={id:'tactic_'+id,name:d.name+' · Lv.'+n,desc:tacticDescription(id,n),kind:'tactic',scope:'run',icon:'build_icon_'+id,categoryLabel:school?schoolLabel(school,tags):'基础成长',apply:(_p,_w,g)=>{g?.build.learn(id);}};
+    // 精研只加势。考察实际门槛，也保留当前触发条件尚未满足的可达档位。
+    if (b.variantsEnabled && school && n>3 && !TIER_STEPS.some(step=>tags[school]<step)
+      && !(myBranch?.school===school && tags[school]<4)
+      && !COMBOS.some(c=>majors.includes(c.a)&&majors.includes(c.b)&&(c.a===school||c.b===school)&&tags[school]<COMBO_AT)) continue;
+    const option:UpgradeOption={available:()=>b.canLearn(id)&&b.rank(id)===n-1,id:'tactic_'+id,name:d.name+' · Lv.'+n,desc:tacticDescription(id,n),kind:'tactic',scope:'run',icon:'build_icon_'+id,categoryLabel:school?schoolLabel(school,tags):'基础成长',apply:(_p,_w,g)=>{g?.build.learn(id);}};
     if(school&&!tacticGeneral(id))tacticCards.push(option);else pool.push(option);
   }
   // Potions leave the normal pool. Valid, non-healing fallback choices avoid exhausted-pool deadlocks.
@@ -298,12 +312,17 @@ export function buildUpgradeOptions(player: Player, weapons: WeaponState[], grow
   // 权重：1 + min(上限, 势 × 系数)，亲和派 ×1.5，心得 ×2（data/schools.ts OFFER）
   const affinity=heroAffinity(growth.character),schoolOf=(o:UpgradeOption)=>tacticSchool(o.id.replace('tactic_','')as TacticId);
   const weight=(o:UpgradeOption):number=>{const sc=o.kind==='tactic'?schoolOf(o):null;if(!sc)return 1;return (1+Math.min(OFFER.weightMax,tags[sc]*OFFER.weightPer))*(affinity.includes(sc)?OFFER.affinityWeight:1)*(myBranch&&myBranch.school===sc?2:1)*(isXinde(o)?2:1);};
-  const draw=(list:UpgradeOption[])=>list.map(o=>({o,key:Math.pow(Math.random(),1/weight(o))})).sort((x,y)=>y.key-x.key).map(v=>v.o);
+  const draw=(list:UpgradeOption[])=>list.map(o=>({o,key:Math.pow(random(),1/weight(o))})).sort((x,y)=>y.key-x.key).map(v=>v.o);
   // 专精卡位：有一派到 OFFER.specialtyAt 势后，两张战法卡里必有一张是势最高那派的
-  const top=[...SCHOOL_IDS].sort((x,y)=>tags[y]-tags[x])[0],picked:UpgradeOption[]=[];
-  if(tags[top]>=OFFER.specialtyAt){const own=draw(tacticCards.filter(o=>schoolOf(o)===top));if(own[0])picked.push(own[0]);}
+  const top=[...(b.variantsEnabled && majors.length ? majors : SCHOOL_IDS)].sort((x,y)=>tags[y]-tags[x])[0],picked:UpgradeOption[]=[];
+  if(tags[top]>=OFFER.specialtyAt){const own=draw(tacticCards.filter(o=>schoolOf(o)===top));if(own[0]){if(b.variantsEnabled)own[0].protectedTacticSlot=true;picked.push(own[0]);}}
   for(const o of draw(tacticCards))if(picked.length<OFFER.tacticCards&&!picked.includes(o))picked.push(o);
-  if(growth.xindeFirst){const xd=tacticCards.find(isXinde);if(xd||isXinde(guaranteed)){growth.xindeFirst=false;if(xd&&!picked.includes(xd)){picked.pop();picked.unshift(xd);}}}
+  if(growth.xindeFirst){const xd=tacticCards.find(isXinde);if(xd||isXinde(guaranteed)){growth.xindeFirst=false;if(xd&&b.variantsEnabled)xd.protectedTacticSlot=true;if(xd&&!picked.includes(xd)){picked.pop();picked.unshift(xd);}}}
+  if (b.variantsEnabled) {
+    // 心得、主修支撑共用一个职责；留下一个空位供适应牌或保底改式。
+    const support=picked.find(o=>o.protectedTacticSlot && isXinde(o)) ?? picked.find(o=>majors.includes(schoolOf(o)!)) ?? picked[0];
+    for(const o of picked) o.protectedTacticSlot=o===support;
+  }
   // 战法卡不够两张：从其余（另一张本命 / 武艺、药、基础成长）补
   const rest=draw(pool.filter(o=>o.id!==guaranteed.id&&!picked.includes(o)));
   for(const o of rest)if(picked.length<2)picked.push(o);
@@ -312,11 +331,16 @@ export function buildUpgradeOptions(player: Player, weapons: WeaponState[], grow
   // 兵器专职二选一：本命 Lv5、还没选分支、分支派任一到 2 势 → 两张专职卡占前两格
   // 兵器专职不再混在三选一里：本命 Lv5 时单独弹「兵器专职」面板（ui/BranchPickPanel，GameScene.openBranchPanel）
   // 2026-11-19 新卡池（wave-progression-redesign.md §4.2）：固本培元一类的保底卡、以及按概率的战法位，换成新卡（战场机缘 / 锦囊 / 兵源 / 军资 / 心法）
-  if(extra){const slots:number[]=[];final.forEach((o,i)=>{if(o.kind==='foundation'||(i>0&&o.kind==='tactic'&&Math.random()<extra.replaceChance))slots.push(i);});
+  if(extra){const slots:number[]=[];final.forEach((o,i)=>{if(o.protectedTacticSlot)return;if(o.kind==='foundation'||(i>0&&o.kind==='tactic'&&random()<extra.replaceChance))slots.push(i);});
     // 不出「三张都没用的」：核心位已不是永久成长时，至少留一张战法（2026-11-19 池子深度）
     if(final[0].kind==='foundation'){const keep=slots.filter(i=>i>0&&final[i].kind==='tactic');if(keep.length&&keep.length===final.filter((o,i)=>i>0&&o.kind==='tactic').length)slots.splice(slots.indexOf(keep[0]),1);}
+    if (b.variantsEnabled && extra.replaceChance>0 && !slots.length) {
+      const pos=final.findIndex((o,i)=>i>0 && !o.protectedTacticSlot);
+      if(pos>=0)slots.push(pos);
+    }
     if(slots.length){const fresh=extra.draw(slots.length);slots.forEach((k,j)=>{if(fresh[j])final[k]=fresh[j];});}}
   // 越级（软上限）：剩下的保底卡（固本培元一类）换一张「军资」兜底
-  if(player.level>=player.softLevel){const k=final.findIndex(o=>o.kind==='foundation'&&o.id!=='supply_grain');if(k>=0)final[k]=supplyOption((player.scene as unknown as {phasePlan?:{chapter:number}}).phasePlan?.chapter??2);}
-  return shuffle(final);
+  if(player.level>=player.softLevel){const k=final.findIndex(o=>o.id.startsWith('foundation_'));if(k>=0)final[k]=supplyOption((player.scene as unknown as {phasePlan?:{chapter:number}}).phasePlan?.chapter??2);}
+  final[0] = { ...final[0], coreSlot: !b.variantsEnabled || !!core };
+  return shuffle(final,random);
 }

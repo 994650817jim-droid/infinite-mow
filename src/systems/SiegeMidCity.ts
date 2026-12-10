@@ -193,8 +193,8 @@ export class SiegeMidCity {
     this.bridgeBox = this.box({ left: -bw, right: bw, top: m.top, bottom: m.bottom });
     // 水面：用地形层的 v2 手绘水面（terrain/water.png，会流动）+ 两岸土坡；缺图时退回江岸地面压暗染青
     const L0 = a.left - WALL.beyond, W0 = a.right - a.left + WALL.beyond * 2, v2 = sc.textures.exists('terrain_water');
-    if (v2) { const bank = sc.add.tileSprite(L0, m.top - 14, W0, m.bottom - m.top + 30, sc.textures.exists('ground_v2_jiang') ? 'ground_v2_jiang' : '__WHITE').setOrigin(0, 0).setTint(0x5a4a30).setAlpha(.92).setDepth(DEPTH.ground + 1); this.objects.push(bank); }
-    const water = sc.add.tileSprite(L0, m.top, W0, m.bottom - m.top, v2 ? 'terrain_water' : sc.textures.exists('ground_v2_jiang') ? 'ground_v2_jiang' : '__WHITE').setOrigin(0, 0).setDepth(DEPTH.ground + 2);
+    if (v2) { const bank = sc.add.tileSprite(L0, m.top - 14, W0, m.bottom - m.top + 30, sc.textures.exists('ground_v2_jiang') ? 'ground_v2_jiang' : 'ground_overhaul_huangjin').setOrigin(0, 0).setTint(0x5a4a30).setAlpha(.92).setDepth(DEPTH.ground + 1); this.objects.push(bank); }
+    const water = sc.add.tileSprite(L0, m.top, W0, m.bottom - m.top, v2 ? 'terrain_water' : sc.textures.exists('ground_v2_jiang') ? 'ground_v2_jiang' : 'ground_overhaul_huangjin').setOrigin(0, 0).setDepth(DEPTH.ground + 2);
     if (v2) water.setTileScale(.5); else water.setTint(0x6c97a3).setAlpha(.88);
     this.objects.push(water); this.moatWater = v2 ? water : undefined;
     // 吊桥（收起：城门前一道木栅挡着；放下：木板桥）

@@ -1,3 +1,4 @@
+import {fieldPaintFor} from '../ui/FieldPaint';
 import type Phaser from 'phaser';
 import {weiPoint} from '../data/divineCaocao';
 import type {MythicWarning} from '../data/mythicGauntlet';
@@ -34,23 +35,23 @@ export function drawWeiRanks(g:Phaser.GameObjects.Graphics,w:MythicWarning,now:n
   };
   const flag=(side:number,rise:number,color:number)=>{
     const pos=weiPoint(w,40,side), height=17+rise*29;
-    const end=weiPoint(w,59,side);
-    g.lineStyle(3,0x302720,.94).lineBetween(pos.x,pos.y,pos.x,pos.y-height);
-    g.lineStyle(1.5,gold,1).lineBetween(pos.x,pos.y,pos.x,pos.y-height);
-    g.fillStyle(color,.96).fillTriangle(pos.x,pos.y-height,end.x,end.y-height+6,pos.x,pos.y-height+14);
+    fieldPaintFor(g).stamp('standard',pos.x,pos.y-height/2,height*.66,height,0,.96,color);
   };
   if(order.stance==='standDown'){
     flag(-45,1-progress,bronze);flag(45,1-progress,bronze);
   }else if(order.stance==='shield'){
     const end=83;
-    const corners=[weiPoint(w,0,-end),weiPoint(w,w.radius,-end),weiPoint(w,w.radius,end),weiPoint(w,0,end)];
-    g.fillStyle(bronze,w.resolved?.36:.1).fillPoints(corners,true);
-    g.lineStyle(w.resolved?4:2,gold,.85).lineBetween(corners[1].x,corners[1].y,corners[2].x,corners[2].y);
+    for(const side of [-end,end]){
+      const pos=weiPoint(w,w.radius/2,side-Math.sign(side)*4);
+      fieldPaintFor(g).stamp('furrow',pos.x,pos.y,w.radius,8,w.angle,w.resolved?.90:.55,bronze);
+    }
+    const frontEdge=weiPoint(w,w.radius-4,0);
+    fieldPaintFor(g).stamp('furrow',frontEdge.x,frontEdge.y,end*2,8,w.angle+Math.PI/2,.85,gold);
     for(const side of [-66,-33,0,33,66]){
       soldier(side,49,false,(1-progress)*7);
       for(const front of [79,106]){
-        const p=weiPoint(w,front,side),l=weiPoint(w,front-7,side-5),r=weiPoint(w,front-7,side+5);
-        g.lineStyle(2,gold,.63).lineBetween(l.x,l.y,p.x,p.y).lineBetween(p.x,p.y,r.x,r.y);
+        const p=weiPoint(w,front,side);
+        fieldPaintFor(g).stamp('hoof',p.x,p.y,12,9,w.angle,.7,gold);
       }
     }
     flag(-88,.12,bronze);flag(88,.12,bronze);

@@ -49,6 +49,7 @@ const DOOR: Record<string, number> = { st0: .295, st1: .24, st2: .34, st3: .35, 
 export const decorWidth = (id: string, scale = 1): number => DOOR[id] ? CITIZEN * 1.3 / DOOR[id] * scale : 0;
 
 export function loadTownLife(scene: Phaser.Scene): void {
+  if (!scene.textures.exists('shadow')) scene.load.image('shadow', 'assets/battle-paint/shadow.png');
   for (const f of FOLK_SHEETS) if (!scene.textures.exists(f.key)) scene.load.image(f.key, f.url);
   for (const a of Object.values(ATLAS)) if (!scene.textures.exists(a.key)) scene.load.spritesheet(a.key, a.url, { frameWidth: a.cell, frameHeight: a.cell });
 }
@@ -161,7 +162,7 @@ export function drawTownDecor(scene: Phaser.Scene, pano: Phaser.GameObjects.Cont
     if (!bgT.has(fr)) { bgT.add(fr, 0, b.src[0] * bs, b.src[1] * bs, b.src[2] * bs, b.src[3] * bs); bgT.firstFrame = '__BASE'; } // 11-20 修：Phaser 给贴图加第一个帧时会把它设成默认帧，重画全景时底图就拿成了这块石板（造建筑后满屏巨型石板）
     const w = (b.r - b.l) * k, h = (b.b - b.t) * k, add = (o: Phaser.GameObjects.GameObject, z: number) => { zy(o, z); pano.add(o); };
     // 水影：桥身两侧水面上一道暗影，看起来是架在水上
-    add(scene.add.rectangle(b.l * k - 4, b.t * k + h * .5, w + 8, h * .42, 0x0b1714, .4).setOrigin(0, .5).setName('town-bridge-shadow'), -1e8);
+    add(scene.add.image(b.l * k - 4, b.t * k + h * .5, 'shadow').setDisplaySize(w + 8, h * .42).setAlpha(.5).setOrigin(0, .5).setName('town-bridge-shadow'), -1e8);
     add(scene.add.image(b.l * k, b.t * k, bgKey, fr).setOrigin(0).setDisplaySize(w, h).setName('town-bridge'), -1e8 + 1);
 
   }

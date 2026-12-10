@@ -1,4 +1,5 @@
 import {activeCombos,AWAKEN} from '../data/schoolCombos';
+import {leaveRoomForArrowPin} from './ArrowPinClearance';
 import {SCHOOLS,SCHOOL_IDS,TIER_STEPS,tierOf} from '../data/schools';
 import Phaser from 'phaser';
 import type {Player} from '../entities/Player';
@@ -48,6 +49,7 @@ export class BuffHud {
    hit.on('pointerover',()=>this.showTip(slot,1600)).on('pointerout',()=>{if(this.now>=this.holdUntil)this.hideTip();}).on('pointerdown',(_p:Phaser.Input.Pointer,_x:number,_y:number,event:Phaser.Types.Input.EventData)=>{event?.stopPropagation();this.holdUntil=this.now+2400;this.showTip(slot,2400);});
   }
   this.tip=scene.add.container(90,24).setVisible(false);this.tipBg=scene.add.graphics();this.tipTitle=label(10,8,'',15);this.tipText=label(10,34,'',13,'#d4c7ad').setWordWrapWidth(228,true).setLineSpacing(3);this.tip.add([this.tipBg,this.tipTitle,this.tipText]);this.root.add(this.tip);
+  leaveRoomForArrowPin(scene,this.root,this.slots.map(s=>({root:s.root,art:[s.frame,s.image,s.badge,s.mark]})),36);
  }
  private hideTip():void{this.tip.setVisible(false);this.tipUntil=0;this.lastId='';this.tipLine='';}
  private showTip(slot:Slot,duration:number):void{

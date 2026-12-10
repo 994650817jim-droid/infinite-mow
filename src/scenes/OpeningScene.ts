@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
-import { FONT, GAME_HEIGHT as H, GAME_WIDTH as W, TITLE_FONT } from '../config';
+import { isEnglish, translate } from '../i18n/language';
+import { FONT, GAME_HEIGHT as H, GAME_WIDTH as W, LOW_MEM, TITLE_FONT } from '../config';
 import { IS_DESKTOP_APP } from '../platform/desktop';
 import { markOpeningSeen } from '../systems/BattleSettings';
 import { homeCommand } from '../ui/HomeCommand';
@@ -36,13 +37,13 @@ export const OPENING_LINES: Array<{ at: number; until: number; main: string; sub
   { at: 9.3, until: 12.7, main: '桃园结义　誓扶汉室' },
 ];
 const SEAL = { x0: .886, y0: .672, x1: .996, y1: .904 }; // title_wordmark 里朱印所在区域（按原图比例）
-type Seg = { v: Phaser.GameObjects.Video; at: number; started: boolean; mask?: Phaser.GameObjects.Image; rim?: Phaser.GameObjects.Image; settled: boolean };
+type Seg = { v: Phaser.GameObjects.Video; at: number; requested: boolean; started: boolean; mask?: Phaser.GameObjects.Image; rim?: Phaser.GameObjects.Image; settled: boolean };
 
 export class OpeningScene extends Phaser.Scene {
   private done = false; private next = 'MenuScene'; private segs: Seg[] = [];
   private t0 = 0; private clockStarted = false; private padArmed = false; private startedAt = 0;
   private titleShown = false; private hitDone = false; private lineShown: boolean[] = [];
-  private title?: Phaser.GameObjects.Image; private seal?: Phaser.GameObjects.Image;
+  private title?: Phaser.GameObjects.Image | Phaser.GameObjects.Text; private seal?: Phaser.GameObjects.Image;
   private music?: Phaser.Sound.BaseSound;
   /** 网页版声音未解锁时的「点击 · 入乱世」入口；点了才开播。 */
   private gate?: Phaser.GameObjects.Container; private begun = false;
@@ -57,24 +58,22 @@ export class OpeningScene extends Phaser.Scene {
     this.done = false; this.begun = false; this.gate = undefined; this.clockStarted = false; this.padArmed = false; this.titleShown = false; this.hitDone = false;
     this.lineShown = OPENING_LINES.map(() => false); this.next = data?.next ?? 'MenuScene'; this.startedAt = performance.now();
     this.cameras.main.setBackgroundColor('#000000').fadeIn(400, 0, 0, 0);
-    // 四段视频一起建好（各自缓冲），按时间轴依次播；后一段叠在上面
+    // Reserve draw order now. On phones the media sources are attached during playback.
     this.segs = OPENING_SEGS.map((s, i) => {
       const v = this.add.video(W / 2, H / 2).setDepth(10 + i * 10).setVisible(false).setName('opening-seg-' + (i + 1));
-      v.loadURL(s.url, true).setMute(true);
-      if (v.video) { v.video.muted = true; v.video.defaultMuted = true; v.video.loop = false; v.video.playsInline = true; v.video.preload = 'auto'; v.video.setAttribute('playsinline', ''); }
       v.on('play', () => { if (v.width && v.height) v.setScale(Math.max(W / v.width, H / v.height)); });
       v.on('error', () => { if (i === 0) this.finish(); });
-      const seg: Seg = { v, at: s.at, started: false, settled: i === 0 };
-      // 各段先只预缓冲、停在第 0 帧：Phaser 的 loadURL 载入后会自己开播，不拦住的话第二段到 4.3 秒时已经快播完（实测整段黑屏），第一段也会在「点击进入」后面偷偷开播
-      if (v.video) { const el = v.video; el.autoplay = false; const hold = () => { if (!seg.started) { el.pause(); el.currentTime = 0; } }; el.addEventListener('playing', hold); el.addEventListener('loadeddata', hold); }
+      const seg: Seg = { v, at: s.at, requested: false, started: false, settled: i === 0 };
+      if (!LOW_MEM) this.prepare(seg, s.url);
       return seg;
     });
     // 网页版：声音还锁着（用户还没操作过页面）就先显示「点击 · 入乱世」；桌面版 / 已解锁（如设置里重看）直接开播
     let q: URLSearchParams | null = null; try { q = new URLSearchParams(location.search); } catch { /* ignore */ }
-    if (!IS_DESKTOP_APP && this.sound.locked && q?.get('gate') !== '0') this.showGate(); else this.begin();
 
     // 水墨标识：去掉朱印部分先淡入，朱印另起一张（同一贴图的子帧）随后盖下
-    if (this.textures.exists('title_wordmark')) {
+    if(isEnglish()){
+      this.title=this.add.text(W/2,H*.2,'Three Kingdoms: Endless War',{fontFamily:'Georgia, serif',fontSize:(W>H?38:27)+'px',color:'#efdbab',stroke:'#25190d',strokeThickness:3}).setOrigin(.5).setAlpha(0).setDepth(100).setName('opening-title');
+    }else if (this.textures.exists('title_wordmark')) {
       const tex = this.textures.get('title_wordmark'), src = tex.getSourceImage() as { width: number; height: number };
       tex.setFilter(Phaser.Textures.FilterMode.LINEAR);
       const tw = Math.min(W * .46, 560), k = tw / src.width, cx = W / 2, cy = H * .2;
@@ -91,10 +90,37 @@ export class OpeningScene extends Phaser.Scene {
     this.skipParts = [skip.g, skip.caption];
     this.input.keyboard?.on('keydown', () => this.onInput());
     this.input.on('pointerdown', () => this.onInput());
+    const waitForTap = this.sound.locked || LOW_MEM;
+    if (!IS_DESKTOP_APP && waitForTap && q?.get('gate') !== '0') this.showGate(); else this.begin();
     this.events.once('shutdown', () => {
-      for (const s of this.segs) { const key = s.v.videoTexture?.key; s.v.stop(); if (key && this.textures.exists(key)) this.textures.remove(key); s.mask?.destroy(); }
+      for (const s of this.segs) {
+        this.releaseVideo(s);
+        s.mask?.destroy();
+      }
       this.segs = []; this.music?.stop(); this.music?.destroy(); this.music = undefined;
     });
+  }
+
+  private prepare(seg: Seg, url: string): void {
+    if (seg.requested) return;
+    seg.requested = true;
+    seg.v.loadURL(url, true).setMute(true);
+    const el = seg.v.video;
+    if (!el) return;
+    el.muted = el.defaultMuted = true;
+    el.loop = el.autoplay = false;
+    el.playsInline = true;
+    el.preload = 'auto';
+    const hold = () => { if (!seg.started) { el.pause(); el.currentTime = 0; } };
+    el.addEventListener('playing', hold);
+    el.addEventListener('loadeddata', hold);
+  }
+
+  private releaseVideo(seg: Seg): void {
+    const v = seg.v, el = v.video, key = v.videoTexture?.key;
+    if (v.scene) v.destroy();
+    el?.load(); // Phaser removed src; release the decoder and compressed buffer as well.
+    if (key && this.textures.exists(key)) this.textures.remove(key);
   }
 
   /**
@@ -122,6 +148,7 @@ export class OpeningScene extends Phaser.Scene {
     else g.add(this.add.rectangle(W / 2, H / 2, W, H, 0xe9dfc8));
     const t = this.add.text(W / 2, H * .46, '点击 · 入乱世', { fontFamily: TITLE_FONT, fontSize: '46px', color: '#1c1610', resolution: 2 }).setOrigin(.5).setLetterSpacing(10).setShadow(0, 0, '#f6eedb', 12, true, true).setName('opening-gate-title');
     g.add(t);
+    if(isEnglish()){t.setLetterSpacing(1);t.setFontSize(Math.min(40,W/12));}
     if (this.textures.exists('title_wordmark')) g.add(this.add.image(t.x + t.width / 2 + 34, t.y + 8, this.sealTexture(), 'seal').setScale(.42));
     const hint = this.add.text(W / 2, H * .46 + 54, '点击画面或按任意键', { fontFamily: FONT, fontSize: '14px', color: '#5a4a36', resolution: 2 }).setOrigin(.5);
     g.add(hint); this.tweens.add({ targets: hint, alpha: .35, duration: 1100, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
@@ -139,6 +166,7 @@ export class OpeningScene extends Phaser.Scene {
     if (this.begun) return; this.begun = true; this.startedAt = performance.now(); this.padArmed = false;
     const s0 = this.segs[0], first = s0.v; s0.started = true; first.setVisible(true);
     first.once('play', () => { if (!this.clockStarted) { this.clockStarted = true; this.t0 = performance.now(); } });
+    this.prepare(s0, OPENING_SEGS[0].url);
     first.play(false);
     // 保险：4 秒还没开始播（被拦截 / 解码失败）直接进主页；总时长兜底 26 秒
     this.time.delayedCall(4000, () => { if (!this.done && !this.clockStarted) this.finish(); });
@@ -182,6 +210,7 @@ export class OpeningScene extends Phaser.Scene {
   /** 第 i 段：到点开播，0.8 秒水墨晕染转场（遮罩 = 手绘墨迹扩散序列），转完撤掉遮罩、停掉上一段。 */
   private updateSeg(i: number, t: number): void {
     const s = this.segs[i], prev = this.segs[i - 1];
+    if (!s.requested && t >= s.at - 1.25) this.prepare(s, OPENING_SEGS[i].url);
     if (!s.started && t >= s.at) {
       s.started = true; if (s.v.video) s.v.video.currentTime = Math.max(0, t - s.at); // 从对应位置开播（时钟被拨快时也对齐）
       s.v.setVisible(true).play(false);
@@ -199,8 +228,9 @@ export class OpeningScene extends Phaser.Scene {
     if (s.mask) { s.mask.setFrame(f).setScale(scale); s.rim?.setFrame(Math.min(INK_FRAMES - 1, f + 1)).setScale(scale * 1.12).setAlpha(Math.min(1, p * 3) * (1 - Math.max(0, p - .85) / .15)); }
     else s.v.setAlpha(ease);
     if (p >= 1) {
-      s.settled = true; s.v.clearMask(true); s.mask = undefined; s.rim?.destroy(); s.rim = undefined; s.v.setAlpha(1);
-      prev.v.stop(); prev.v.setVisible(false);
+      s.settled = true; s.v.clearMask(true); s.mask?.destroy(); s.mask = undefined; s.rim?.destroy(); s.rim = undefined; s.v.setAlpha(1);
+      if (LOW_MEM) this.releaseVideo(prev);
+      else {prev.v.stop(); prev.v.setVisible(false);}
     }
   }
 
@@ -208,6 +238,12 @@ export class OpeningScene extends Phaser.Scene {
   private showLine(l: { at: number; until: number; main: string; sub?: string }): void {
     const y = H * .17, parts: Phaser.GameObjects.Text[] = [];
     const row = (text: string, yy: number, size: number, color: string, gap: number) => {
+      if(isEnglish()){
+        const caption=this.add.text(W/2,yy,translate(text),{fontFamily:'Georgia, serif',fontSize:Math.round(size*(W>H?.82:.66))+'px',color,align:'center',wordWrap:{width:W*.88}}).setOrigin(.5).setDepth(120).setAlpha(0).setStroke('#f3ead6',2);
+        this.tweens.add({targets:caption,alpha:1,duration:500});
+        parts.push(caption);
+        return;
+      }
       const chars = [...text], step = size + gap, x0 = W / 2 - (chars.length - 1) * step / 2;
       chars.forEach((ch, k) => {
         if (ch === '　' || ch === ' ') return;

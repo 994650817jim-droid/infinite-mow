@@ -11,6 +11,7 @@ import { LOW_RES } from './LowResTextures';
  * 界面图按贴图对象记账，只卸「还是当初那张」的（新界面若重建了同名贴图不会被误删）。
  */
 const BATTLE_SCENES = new Set([
+  'WarbandDrillScene',
   'GameScene', 'LubuGameScene', 'ThirdGameScene', 'GuanduGameScene', 'ChibiGameScene', 'JingnanGameScene', 'ShuGameScene', 'HanzhongGameScene',
   'XiangfanGameScene', 'YilingGameScene', 'NanzhengGameScene', 'BeifaGameScene', 'SiegeGameScene', 'IntelGameScene',
 ]);

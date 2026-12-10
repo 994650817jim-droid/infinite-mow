@@ -1,3 +1,4 @@
+import {fieldPaintFor} from '../ui/FieldPaint';
 import {drawSpearShadow,hideSpearDouble} from './SpearShadowArt';
 import {drawZhouyuWind} from './ZhouyuWindArt';
 import type Phaser from 'phaser';
@@ -61,109 +62,58 @@ function drawLane(g: Phaser.GameObjects.Graphics,w: GroundWarning,angle: number,
   const x=(along: number,side: number) => w.x+dx*along-dy*side;
   const y=(along: number,side: number) => w.y+dy*along+dx*side;
   stamp(g,w.mythic,'trail',x(length*.5,0),y(length*.5,0),length,half*2,angle,amount);
-  // Short paths suggest the exact danger corridor without framing or flooding it.
-  const count=Math.min(6,Math.max(3,Math.round(length/50)));
+  const paint=fieldPaintFor(g);
+  if(!w.mythic)paint.arrowLane(w.x,w.y,angle,length,half*2,amount);
+  paint.stamp('arrow',x(length*.90,0),y(length*.90,0),length*.18,Math.min(half*1.6,18),angle,amount);
+}
+
+function arcMarks(g:Phaser.GameObjects.Graphics,x:number,y:number,r:number,from:number,arc:number,count:number,
+  fraction:number,width:number,color:number,alpha:number):void{
+  const size=Math.min(r*.44,r*arc/count*fraction),side=Math.min(width*2.5,r*.18);
+  const reach=Math.sqrt(Math.max(0,r*r-size*size/4))-side/2;
   for(let i=0;i<count;i++){
-    const along=length*(i+.7)/(count+.45);
-    const side=(i%2===0?1:-1)*half;
-    const end=Math.min(length,along+length*.065);
-    g.lineStyle(2.6,0x201610,amount*.62).lineBetween(x(along,side),y(along,side),x(end,side*.44),y(end,side*.44));
-    g.lineStyle(1.3,color,amount*.82).lineBetween(x(along,side),y(along,side),x(end,side*.44),y(end,side*.44));
-    g.lineStyle(1.8,color,amount*.58).lineBetween(x(along,0),y(along,0),x(end,0),y(end,0));
-  }
-  const tip=length;
-  const back=Math.min(16,half);
-  g.lineStyle(2.1,color,amount*.96)
-    .lineBetween(x(tip,0),y(tip,0),x(tip-back,half*.41),y(tip-back,half*.41))
-    .lineBetween(x(tip,0),y(tip,0),x(tip-back,-half*.36),y(tip-back,-half*.36));
-  g.fillStyle(color,amount*.88).fillCircle(x(tip,0),y(tip,0),1.7)
-    .fillCircle(x(tip,half),y(tip,half),1.2).fillCircle(x(tip,-half),y(tip,-half),1.2);
-}
-
-function arcMarks(g: Phaser.GameObjects.Graphics,x: number,y: number,radius: number,from: number,arc: number,count: number,
-  fraction: number,width: number,color: number,alpha: number): void {
-  const step=arc/count;
-  g.lineStyle(width,color,alpha);
-  for(let index=0;index<count;index++){
-    const a=from+index*step;
-    g.beginPath().arc(x,y,radius,a,a+step*fraction).strokePath();
+    const a=from+(i+.5)*arc/count;
+    fieldPaintFor(g).stamp('furrow',x+reach*Math.cos(a),y+reach*Math.sin(a),size,side,a+Math.PI/2,alpha,color);
   }
 }
 
-function drawGroundMarks(g: Phaser.GameObjects.Graphics,w: GroundWarning,color: number,amount: number,progress: number): void {
-  const {x,y,radius,angle}=w;
+function drawGroundMarks(g:Phaser.GameObjects.Graphics,w:GroundWarning,color:number,amount:number,progress:number):void{
+  const {x,y,radius,angle}=w, paint=fieldPaintFor(g);
   if(w.kind==='sweep'){
-    const arc=Math.PI*2/3;
-    const start=angle-arc/2;
-    for(const [r,width,alpha,fraction] of [[1,2,.8,.38],[.68,1.5,.5,.65],[.45,1,.44,.46]]) {
-      arcMarks(g,x,y,radius*r,start+arc*.05,arc*.9,4,fraction,width,color,amount*alpha);
-    }
-    // The outer arc and two short tips show the true limits of the 120-degree sweep.
-    g.lineStyle(1.5,color,amount*.76);
-    for(const edge of [start,start+arc]) {
-      const dx=Math.cos(edge)*radius,dy=Math.sin(edge)*radius;
-      g.lineBetween(x+dx*.90,y+dy*.90,x+dx,y+dy);
-    }
-    // Strike direction at the leading edge, sized so the visual stays inside the sector.
-    const r=radius*(.20+progress*.16);
-    stamp(g,w.mythic,'impact',x+Math.cos(angle)*r,y+Math.sin(angle)*r,radius*.42,radius*.42,angle,amount*.62);
-    return;
+    arcMarks(g,x,y,radius,angle-Math.PI/3,Math.PI*2/3,6,.85,3,color,amount);
+    paint.stamp('slash',x+Math.cos(angle)*radius*.58,y+Math.sin(angle)*radius*.58,radius*.36,radius*.76,angle,amount,color);
+  }else if(w.kind==='ring' && w.innerRadius){
+    paint.band(x,y,radius,w.innerRadius,amount,color);
+  }else{
+    paint.stamp('spin',x,y,radius*2,radius*2,angle,amount*.78);
+    if(w.mythic)stamp(g,w.mythic,'impact',x,y,radius*1.22,radius*1.22,angle,amount*(.54+progress*.22));
+    else paint.stamp('chips',x,y,radius*.55,radius*.43,angle,amount);
   }
-  const inner=w.innerRadius??0;
-  const band=radius-inner;
-  if(w.kind==='ring'){
-    arcMarks(g,x,y,radius,angle,Math.PI*2,11,.32,2,color,amount*.8);
-    arcMarks(g,x,y,inner,angle+.11,Math.PI*2,11,.44,1.5,color,amount*.74);
-    for(let i=0;i<4;i++){
-      const a=angle+Math.PI*.5*i;
-      const reach=inner+band*.5;
-      stamp(g,w.mythic,'impact',x+Math.cos(a)*reach,y+Math.sin(a)*reach,band*.78,band*.78,a,amount*.68);
-    }
-    return;
-  }
-  arcMarks(g,x,y,radius,angle,Math.PI*2,8,.28,1.6,color,amount*.75);
-  stamp(g,w.mythic,'impact',x,y,radius*1.22,radius*1.22,angle,amount*(.54+progress*.22));
 }
 
-/** Upright lightning or starfall above the target. Ground marks still show the actual footprint. */
-function drawSkyImpact(g: Phaser.GameObjects.Graphics, w: MythicWarning, id: string, color: number, age: number): void {
-  const fade = Math.max(0,1-age*1.45);
-  if (!fade) return;
-  const {x,y,radius} = w;
-  const height = Math.min(208, radius*3.15);
-  if (id === 'ghost_zhangjiao') {
-    const points = [[-.21,-1],[-.27,-.78],[.16,-.64],[-.06,-.42],[.13,-.30],[0,0]];
-    for (const [width,ink,alpha] of [[12,0x241632,.76],[7,color,.85],[2.6,0xffedff,1]]) {
-      g.lineStyle(width,ink,alpha*fade).beginPath();
-      g.moveTo(x+points[0][0]*radius,y+points[0][1]*height);
-      for (const [dx,dy] of points.slice(1)) g.lineTo(x+dx*radius,y+dy*height);
-      g.strokePath();
-    }
-    for (const [side,branch] of [[-1,.47],[1,.66]]) {
-      g.lineStyle(2.1,color,.88*fade).beginPath().moveTo(x,y-height*branch)
-        .lineTo(x+side*radius*.31,y-height*(branch-.08))
-        .lineTo(x+side*radius*.61,y-height*(branch-.10)).strokePath();
-    }
-  } else {
-    // A falling star shatters into smaller gold and violet fragments over the focal point.
-    for (let i=-2;i<=2;i++) {
-      const dx=i*radius*.27, dy=-height*(.76-.14*Math.abs(i)), size=(i===0?7:4)*(1+age*.5);
-      const tipX=x+dx*(.58+age*.25), tipY=y+dy*(.28+age*.46);
-      g.lineStyle(i===0?5:3,color,.83*fade).lineBetween(x+dx,y+dy,tipX,tipY);
-      g.lineStyle(1.2,0xffefd3,fade).lineBetween(x+dx,y+dy,tipX,tipY);
-      g.fillStyle(0xffeec8,fade).fillPoints([{x:tipX-size,y:tipY},{x:tipX,y:tipY-size*1.7},
-        {x:tipX+size,y:tipY},{x:tipX,y:tipY+size*1.4}],true);
+function drawSkyImpact(g:Phaser.GameObjects.Graphics,w:MythicWarning,id:string,color:number,age:number):void{
+  const alpha=Math.max(0,1-age*1.45),height=Math.min(208,w.radius*3.15);
+  if(alpha<=0)return;
+  if(id==='ghost_zhangjiao'){
+    fieldPaintFor(g).stamp('lightning',w.x,w.y-height*.5,height*.5,height,0,alpha);
+  }else{
+    for(let i=-1;i<=1;i++){
+      const p=(1-age)*height*(i===0?.5:.3);
+      const x=w.x+i*w.radius*.28,y=w.y-p;
+      fieldPaintFor(g).stamp('meteor',x,y,p*.46,p*1.75,i*.17,alpha);
+      fieldPaintFor(g).stamp('chips',x,y+p*.75,w.radius*.28,w.radius*.24,0,alpha,color);
     }
   }
 }
 
-export function drawMortalWarning(g: Phaser.GameObjects.Graphics, w: GroundWarning & { startsAt?: number; endsAt: number; resolved: boolean }, now: number): void {
+export function drawMortalWarning(g: Phaser.GameObjects.Graphics, w: GroundWarning & { startsAt?: number; endsAt: number; resolved: boolean }, now: number, accentDepth = 46): void {
   const start = w.startsAt ?? w.endsAt - .9;
   const progress = Math.max(0, Math.min(1, (now - start) / Math.max(.01, w.endsAt - start)));
   const ink = progress < .72 ? 0xf19c68 : 0xffc384;
   const amount = .76 + .24 * progress;
   const age = Math.max(0, now - w.endsAt) / .32;
   const {x, y, radius, angle} = w;
+  if (!w.resolved) edgeNotches(accentLayer(g,accentDepth), w, 0xffe4ad, amount);
   if (w.kind === 'line') {
     const count = w.lanes ?? 1;
     for (let i=0; i<count; i++) {
@@ -173,21 +123,16 @@ export function drawMortalWarning(g: Phaser.GameObjects.Graphics, w: GroundWarni
     }
   } else if (!w.resolved) {
     drawGroundMarks(g,w,ink,amount,progress);
-    if (w.kind === 'circle') g.lineStyle(2,ink,amount).lineBetween(x-5,y,x+5,y).lineBetween(x,y-5,x,y+5);
-    if (w.kind === 'ring') {
-      const inner=w.innerRadius??0;
-      arcMarks(g,x,y,(radius+inner)/2,angle,2*Math.PI,12,.45,Math.max(1,(radius-inner)*.55),ink,.18*amount);
-    }
   } else if (w.kind === 'sweep') drawBossImpact(g,{kind:'sector',x,y,angle,r:radius,arc:Math.PI*2/3},ink,0xffe9af,age);
   else drawBossImpact(g,{kind:'circle',x,y,r:radius,inner:w.innerRadius},ink,0xffe9af,age);
 }
 
 const warningAccents = new WeakMap<Phaser.GameObjects.Graphics, Phaser.GameObjects.Graphics>();
 
-function accentLayer(g: Phaser.GameObjects.Graphics) {
+function accentLayer(g: Phaser.GameObjects.Graphics, depth: number) {
   let layer = warningAccents.get(g);
   if (!layer) {
-    layer = g.scene.add.graphics().setDepth(46);
+    layer = g.scene.add.graphics().setDepth(depth);
     warningAccents.set(g, layer);
     const owned = layer;
     g.once('destroy', () => owned.destroy());
@@ -197,17 +142,27 @@ function accentLayer(g: Phaser.GameObjects.Graphics) {
 
 // Small notches remain visible through crowds without painting over the entire battlefield.
 function edgeNotches(g: Phaser.GameObjects.Graphics, w: GroundWarning, color: number, alpha: number) {
-  const line = w.kind === 'line';
-  const radii = w.kind === 'ring' ? [w.radius,w.innerRadius ?? 0] : [w.radius];
-  const count = line ? (w.lanes ?? 1)*4 : w.kind === 'sweep' ? 5 : 8;
-  for (const r of radii) for (let i=0;i<count;i++) {
-    const a = line ? w.angle+(Math.floor(i/4)-((w.lanes??1)-1)/2)*(w.spread??0)
-      : w.angle+(w.kind==='sweep' ? (i/4-.5)*Math.PI*2/3 : i*Math.PI/4);
-    const reach=line ? r*(i%4<2?.48:.92) : r;
-    const side=line ? (i%2?1:-1)*(w.halfWidth??25) : 0;
-    const dx=Math.cos(a),dy=Math.sin(a),x=w.x+dx*reach-dy*side,y=w.y+dy*reach+dx*side;
-    g.lineStyle(4,0x241821,alpha).lineBetween(x,y,x-dx*7,y-dy*7);
-    g.lineStyle(2,color,alpha).lineBetween(x,y,x-dx*7,y-dy*7);
+  const paint=fieldPaintFor(g);
+  if(w.kind==='line'){
+    for(let j=0;j<(w.lanes??1);j++){
+      const a=w.angle+(j-((w.lanes??1)-1)/2)*(w.spread??0);
+      const half=w.halfWidth??25,h=Math.min(6,half);
+      for(const side of [-1,1])for(const fraction of [.48,.94]){
+        const d=w.radius*fraction, off=side*(half-h/2);
+        paint.stamp('furrow',w.x+Math.cos(a)*d-Math.sin(a)*off,w.y+Math.sin(a)*d+Math.cos(a)*off,Math.min(13,w.radius*.08),h,a,alpha,color);
+      }
+    }
+  }else{
+    const arc=w.kind==='sweep'?Math.PI*2/3:Math.PI*2;
+    arcMarks(g,w.x,w.y,w.radius,w.angle-arc/2,arc,8,.24,2.5,color,alpha);
+    if(w.kind==='ring' && w.innerRadius){
+      const h=Math.min(5,(w.radius-w.innerRadius)*.5), d=w.innerRadius+h/2;
+      for(let i=0;i<8;i++){
+        const a=i*Math.PI/4;
+        const length=Math.min(10,2*Math.sqrt(Math.max(0,w.radius**2-(d+h/2)**2)));
+        paint.stamp('furrow',w.x+Math.cos(a)*d,w.y+Math.sin(a)*d,length,h,a+Math.PI/2,alpha,color);
+      }
+    }
   }
 }
 
@@ -215,9 +170,9 @@ const spiritActors = new WeakMap<Phaser.GameObjects.Graphics,Phaser.GameObjects.
 function drawSpirit(g:Phaser.GameObjects.Graphics,w:MythicWarning,now:number) {
   if(!w.spirit)return;
   const blade=w.spirit==='guanyu', ink=blade?0xa4dfc5:0xecc38b;
-  if(w.nextFlag)g.lineStyle(2,0x786656,.78).lineBetween(w.nextFlag.x,w.nextFlag.y,w.nextFlag.x,w.nextFlag.y-18);
-  g.lineStyle(2,ink,.9).lineBetween(w.x,w.y,w.x,w.y-30);
-  g.fillStyle(ink,.85).fillTriangle(w.x,w.y-30,w.x+14,w.y-27,w.x,w.y-20);
+  const paint=fieldPaintFor(g);
+  if(w.nextFlag)paint.stamp('standard',w.nextFlag.x,w.nextFlag.y-9,11,18,0,.52);
+  paint.stamp('standard',w.x,w.y-15,20,30,0,.95,ink);
   const key='mythic_divine_'+w.spirit+'_walk';
   if(!g.scene.textures.exists(key))return;
   let actor=spiritActors.get(g);
@@ -233,10 +188,10 @@ function drawSpirit(g:Phaser.GameObjects.Graphics,w:MythicWarning,now:number) {
   actor.setTexture(key,row*4+step).setOrigin(.5,.8).setDisplaySize(85,85).setPosition(w.x,w.y)
     .setTint(ink).setDepth(g.depth+1).setAlpha(w.resolved?.84:.54).setVisible(true);
 }
-export function drawMythicWarning(g: Phaser.GameObjects.Graphics,w: MythicWarning,id: string,now: number): void {
+export function drawMythicWarning(g: Phaser.GameObjects.Graphics,w: MythicWarning,id: string,now: number,accentDepth = 46): void {
   if(w.shadow){
     if(w.shadow.folded)return;
-    drawSpearShadow(g,accentLayer(g),w,now);
+    drawSpearShadow(g,accentLayer(g,accentDepth),w,now);
     if(now<w.shadow.plantAt)return;
   }
   if(w.wind){drawZhouyuWind(g,w,now);return;}
@@ -244,7 +199,7 @@ export function drawMythicWarning(g: Phaser.GameObjects.Graphics,w: MythicWarnin
     drawWeiRanks(g,w,now);
     if(w.wei.stance==='bow')for(const side of w.wei.lanes){
       const lane={...w,...weiPoint(w,0,side),wei:undefined,lanes:1};
-      drawMythicWarning(g,lane,id,now);
+      drawMythicWarning(g,lane,id,now,accentDepth);
     }
     return;
   }
@@ -254,13 +209,13 @@ export function drawMythicWarning(g: Phaser.GameObjects.Graphics,w: MythicWarnin
     const x=h.x,y=h.y,solid=now>=h.solid;
     if(h.broken){
       const left=Math.max(0,(h.recoverUntil-now)/3.2);
-      g.lineStyle(3,0xb4eedc,.85).lineBetween(x-11,y+2,x-4,y-4).lineBetween(x+3,y,x+12,y-7);
-      g.lineStyle(3,0xaaffd7,.85).beginPath().arc(x,y,22,-Math.PI/2,-Math.PI/2+Math.PI*2*left).strokePath();
+      fieldPaintFor(g).stamp('chips',x,y,27,14,0,.85,0xb4eedc);
+      arcMarks(g,x,y,22,-Math.PI/2,Math.PI*2*left,6,.8,2,0xaaffd7,.85);
       return;
     }
-    g.lineStyle(solid?3:2,solid?0xffe9ac:0xacb3bb,solid?.95:.5)
-      .strokeEllipse(x,y,34,12).lineBetween(x-4,y+1,x+5,y-30)
-      .lineBetween(x+5,y-30,x+8,y-39).lineBetween(x+5,y-26,x+17,y-32).lineBetween(x+17,y-32,x+16,y-37);
+    const paint=fieldPaintFor(g);
+    paint.stamp('ring',x,y,34,12,0,solid?.88:.46);
+    paint.stamp('halberd',x+3,y-21,21,45,.15,solid?1:.5,solid?0xffe9ac:0xacb3bb);
     if(w.charge && (!h.locked || w.resolved))return;
   }
   drawSpirit(g,w,now);
@@ -272,14 +227,16 @@ export function drawMythicWarning(g: Phaser.GameObjects.Graphics,w: MythicWarnin
       const x=field.center.x+Math.cos(a)*field.radius,y=field.center.y+Math.sin(a)*field.radius;
       const lit=i===0 && !field.broken && field.hp>0 && now>=field.opens && now<field.closes;
       const color=lit?0xffe8a5:0xa49bc9, size=lit?10:3;
-      g.lineStyle(lit?3:1,color,lit?1:.66).lineBetween(x-size,y,x+size,y).lineBetween(x,y-size,x,y+size);
-      if(lit)g.lineStyle(1,0xffdc85,1).strokeCircle(x,y,13).fillStyle(color,1).fillRect(x-6,y-19,field.hp*6,2);
+      const paint=fieldPaintFor(g);
+      paint.stamp('star',x,y,size*2.6,size*2.6,0,lit?1:.72,color);
+      if(lit)for(let life=0;life<field.hp;life++)paint.stamp('chips',x+(life-(field.hp-1)/2)*6,y-17,5,5,0,1);
+
     }
   }
   if (w.transit?.harmless) {
     for(let i=1;i<6;i++){
       const f=i/6;
-      g.fillStyle(0xa3c6d2,.45).fillCircle(w.x+(w.transit.to.x-w.x)*f,w.y+(w.transit.to.y-w.y)*f,2);
+      fieldPaintFor(g).stamp('hoof',w.x+(w.transit.to.x-w.x)*f,w.y+(w.transit.to.y-w.y)*f,7,6,w.angle,.45,0xa3c6d2);
     }
     return;
   }
@@ -287,16 +244,16 @@ export function drawMythicWarning(g: Phaser.GameObjects.Graphics,w: MythicWarnin
   if (scar && now>=scar.createdAt && now<scar.lightsAt) {
     if (scar.kind==='line') {
       const dx=Math.cos(scar.angle),dy=Math.sin(scar.angle);
-      g.lineStyle(2,0x475856,.72);
       for (let i=0;i<6;i++) {
         const start=scar.radius*i/6,end=start+scar.radius*.085;
-        g.lineBetween(scar.x+dx*start,scar.y+dy*start,scar.x+dx*end,scar.y+dy*end);
+        const mid=(start+end)/2;
+        fieldPaintFor(g).stamp('furrow',scar.x+dx*mid,scar.y+dy*mid,end-start,6,scar.angle,.58,0x7c9993);
       }
     }
     else arcMarks(g,scar.x,scar.y,scar.radius,scar.angle-Math.PI/3,Math.PI*2/3,9,.46,2,0x638986,.6);
     if (w.retracesScar) return;
   }
-  if (!w.resolved) edgeNotches(accentLayer(g),w,w.retracesScar?0x9ffff0:0xffdeb0,.90);
+  if (!w.resolved) edgeNotches(accentLayer(g,accentDepth),w,w.retracesScar?0x9ffff0:0xffdeb0,.90);
   const warming = w.retracesScar ? 0xabfff1 : progress>.72 ? 0xffc384 : 0xff9c65;
   const lanes = w.lanes ?? 1;
   if (!w.resolved) {

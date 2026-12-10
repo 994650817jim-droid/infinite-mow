@@ -25,7 +25,7 @@ export const ZHOUYU_DEF = {
 };
 export const zhouyuBlast = (level: number): number => ZY.blast[lv(level)];
 
-interface Ship { x: number; y: number; ux: number; uy: number; left: number; volley: number; img: Phaser.GameObjects.Image | null; dead: boolean }
+interface Ship {cast:WeaponHost; x: number; y: number; ux: number; uy: number; left: number; volley: number; img: Phaser.GameObjects.Image | null; dead: boolean }
 interface Field { x: number; y: number; r: number; until: number; nextTick: number; dmg: number; img: Phaser.GameObjects.Image | null }
 interface ZyState { ships: Ship[]; fields: Field[]; volley: number; launches: number; blasts: number; windUntil: number; windX: number; windY: number; winds: number; quAt: number; quUntil: number; quTick: number; quRing: Phaser.GameObjects.Image | null; ropeTick: number; rope: Phaser.GameObjects.Image[] }
 const STATE = new WeakMap<Player, ZyState>();
@@ -36,14 +36,14 @@ export function zhouyuDebug(pl: Player): { launches: number; blasts: number; shi
 export function zhouyuWindLeft(pl: Player, now: number): number { const s = STATE.get(pl); return s ? Math.max(0, s.windUntil - now) : 0; }
 
 /** 伤害一个敌兵（火），烧死了给「英发」攒量。 */
-function burn(host: WeaponHost, e: Enemy, dmg: number, time: number): void {
+function burn(host: WeaponHost, e: Enemy, dmg: number, time: number, derived?:'secondary'): void {
   if (!e.active || (e.isSupplySlot && !e.lockTarget)) return;
-  host.hitEnemy(e, e.kind === 'boss' ? dmg * ZY.bossMul : dmg, time, 'fire');
+  host.hitEnemy(e, e.kind === 'boss' ? dmg * ZY.bossMul : dmg, time, 'fire',derived);
   if (!e.active) host.player.passive.onFireKill(time);
 }
 
 function explode(host: WeaponHost, st: ZyState, sh: Ship, weapon: WeaponState, time: number, chibi: boolean, final: boolean, k: number): void {
-  if (sh.dead) return; sh.dead = true; sh.img?.destroy(); st.blasts++;
+  if (sh.dead) return;host=sh.cast; sh.dead = true; sh.img?.destroy(); st.blasts++;
   const pl = host.player, g = pl.growth, dmg = ZHOUYU_DEF.damage(weapon.level, pl.stats) * g.damageMultiplier(time) * (chibi ? k : 1);
   const r = zhouyuBlast(weapon.level) * pl.passive.rangeMultiplier('huochuan_ling');
   for (const e of host.grid.query(sh.x, sh.y, r + 30)) if (Math.hypot(e.x - sh.x, e.y - sh.y) <= r + e.radius) burn(host, e, dmg, time);
@@ -100,7 +100,7 @@ function updateFields(host: WeaponHost, st: ZyState, dt: number, time: number): 
     for (const e of host.grid.query(f.x, f.y, f.r + 30)) {
       if (Math.hypot(e.x - f.x, e.y - f.y) > f.r + e.radius) continue;
       if (e.kind === 'boss') { if (time - (BOSS_FIELD_AT.get(e) ?? -1e9) < ZY.tickMs) continue; BOSS_FIELD_AT.set(e, time); } // 叠着的火场打首领不叠加：每 tickMs 只烧一次
-      burn(host, e, f.dmg * mul, time);
+      burn(host, e, f.dmg * mul, time,'secondary');
     }
   }
   for (const f of st.fields) if (time >= f.until) f.img?.destroy();
@@ -144,6 +144,8 @@ export function zhouyuBehavior(host: WeaponHost, weapon: WeaponState, dt: number
   updateQu(host, st, weapon, dt, time, qu, final, k);
   weapon.cooldownLeft -= dt;
   if (weapon.cooldownLeft > 0) return;
+
+  host=host.beginAttack?.()??host;
   const target = smartTarget(host, ZY.range);
   if (!target) return;
   const n = ZY.ships + g.masteries.lianchuan, base = Math.atan2(target.y - pl.y, target.x - pl.x), s = sceneOf(host);
@@ -151,7 +153,7 @@ export function zhouyuBehavior(host: WeaponHost, weapon: WeaponState, dt: number
   for (let i = 0; i < n; i++) {
     const a = base + (i - (n - 1) / 2) * ZY.spread * 2 / Math.max(1, n - 1) * (n > 1 ? 1 : 0), ux = Math.cos(a), uy = Math.sin(a);
     const img = s.textures.exists('fx_zy_ship') ? host.add.image(pl.x, pl.y, 'fx_zy_ship', 0).setDisplaySize(84, 84).setFlipX(ux < 0).setDepth(40).setBlendMode(1).setName('zy-ship') : null;
-    st.ships.push({ x: pl.x + ux * 20, y: pl.y + uy * 20, ux, uy, left: ZY.range * pl.passive.rangeMultiplier('huochuan_ling'), volley: st.volley, img, dead: false });
+    st.ships.push({ cast:host, x: pl.x + ux * 20, y: pl.y + uy * 20, ux, uy, left: ZY.range * pl.passive.rangeMultiplier('huochuan_ling'), volley: st.volley, img, dead: false });
   }
   st.launches++;
   pl.playAction('attack', Math.abs(Math.cos(base)) > Math.abs(Math.sin(base)) ? (Math.cos(base) < 0 ? 'left' : 'right') : (Math.sin(base) < 0 ? 'up' : 'down'));

@@ -31,11 +31,15 @@ export interface PhaseHost {
   banner: (title: string, danger: boolean, sub?: string) => void;
   sfx: (key: string) => void;
   onLieutenantDown: (name: string, x: number, y: number) => void;
+  /** Objective-driven fights distinguish a confirmed kill from an exhausted pool or a retired instance. */
+  onLieutenantFault?: (reason: string) => void;
+  /** Number of ambush slots assigned to a local field encounter. */
+  redirectAmbush?: (slots: number) => number;
 }
 
 export class StagePhaseRunner {
   private phase = -1; private calmUntil = -1;
-  private lt?: { e: Enemy; life: number; name: string; tag: Phaser.GameObjects.Text; bar: Phaser.GameObjects.Graphics; down: boolean };
+  private lt?: { e: Enemy; life: number; name: string; tag: Phaser.GameObjects.Text; bar: Phaser.GameObjects.Graphics; down: boolean; killAt?: { x: number; y: number } };
   /** 测试用。 */
   readonly stats = { phase: -1, elites: 0, ambush: 0, lieutenant: '' as string, lieutenantHp: 0, lieutenantDown: false, lieutenantAt: -1 };
 
@@ -94,8 +98,9 @@ export class StagePhaseRunner {
 
   private ambush(): void {
     const n = PHASES.ambush(this.plan.chapter);
+    const redirected = this.h.redirectAmbush?.(n) ?? 0;
     const [a, b] = this.crowdKinds();
-    for (const [i, p] of this.ring(n, 380, .3).entries()) { if (this.h.spawn(i % 2 ? b : a, p.x, p.y)) this.stats.ambush++; }
+    for (const [i, p] of this.ring(n - redirected, 380, .3).entries()) { if (this.h.spawn(i % 2 ? b : a, p.x, p.y)) this.stats.ambush++; }
     this.h.sfx('gong');
   }
 
@@ -124,10 +129,17 @@ export class StagePhaseRunner {
    * 副将没刷出来（场上敌兵已到上限 BALANCE.enemyCap，spawnEnemy 连 force 也返回 null）时先挂起、每 0.5 秒再试——
    * 2026-11-20 第 7–12 章检查：后期关敌兵常满，8-3 徐晃、9-1 满宠、10-1 谢旌、10-2 潘璋、12-2 王双整关没出来。
    */
-  private ltPending: { name: string; at: number } | null = null;
+  private ltPending: { name: string; at: number; tries: number } | null = null;
   private lieutenant(name: string): void {
     const P = this.h.player(), at = { x: P.x + (Math.random() < .5 ? -340 : 340), y: P.y - 80 }; // 从侧面进场（电脑版视野左右各 480，一出来就看得到）
-    this.ltPending = this.spawnLieutenantAt(name, at.x, at.y) ? null : { name, at: this.h.elapsed() + .5 };
+    if (this.spawnLieutenantAt(name, at.x, at.y)) { this.ltPending = null; return; }
+    const tries = (this.ltPending?.tries ?? 0) + 1;
+    if (this.h.onLieutenantFault && tries >= 20) {
+      this.ltPending = null;
+      this.h.onLieutenantFault('副将未能在可达位置出阵，已重试 ' + tries + ' 次');
+      return;
+    }
+    this.ltPending = { name, at: this.h.elapsed() + .5, tries };
   }
   /** 在指定位置放一名副将（名牌 label + 名字、小血条；倒下同样走 onLieutenantDown）。2-3 洛阳营寨守将李傕也用它。 */
   spawnLieutenantAt(name: string, x: number, y: number, label = '副将 · '): Enemy | null {
@@ -144,14 +156,22 @@ export class StagePhaseRunner {
   /** e 是不是本关副将（首领阶段收益额度不管副将：data/bossStall.ts）。 */
   isLieutenant(e: Enemy): boolean { const t = this.lt; return !!t && !t.down && t.e === e && e.spawnId === t.life; }
 
+  confirmLieutenantKill(e: Enemy): void {
+    const t = this.lt;
+    if (t && e.hp <= 0 && this.isLieutenant(e)) t.killAt = { x: e.x, y: e.y };
+  }
+
   /** 每帧：副将名牌 / 血条跟随；倒下时通知场景。 */
   update(): void {
     if (this.ltPending && !this.lt && this.h.elapsed() >= this.ltPending.at) this.lieutenant(this.ltPending.name);
     const t = this.lt; if (!t || t.down) return;
     const alive = t.e.active && t.e.spawnId === t.life && t.e.hp > 0;
-    if (!alive) {
-      t.down = true; this.stats.lieutenantDown = true; const x = t.e.x, y = t.e.y;
+    if (!alive || t.killAt) {
+      t.down = true;
       t.tag.destroy(); t.bar.destroy();
+      if (this.h.onLieutenantFault && !t.killAt) { this.h.onLieutenantFault('副将实例已失效'); return; }
+      this.stats.lieutenantDown = true;
+      const { x, y } = t.killAt ?? t.e;
       this.h.onLieutenantDown(t.name, x, y); return;
     }
     const sp = t.e.sprite, top = sp.y - sp.displayHeight * sp.originY - 12, w = 54, k = Math.max(0, t.e.hp / Math.max(1, t.e.maxHp));

@@ -1,3 +1,4 @@
+import { loadFieldPaint } from '../ui/FieldPaint';
 import { starWord } from '../data/pointsHint';
 import { DEFENSE_RULES } from '../data/defenseRules';
 import { abandonCity, alertLossWarning } from '../world/WorldStore';
@@ -79,7 +80,9 @@ const TIER_RANK={small:0,medium:1,large:2} as const,TIER_STARS={small:'★☆☆
  * W1：城池可查看归属、时代、相邻与可攻打状态；攻城战在 W2 开放。
  */
 /** 旧版天下地图（2026-11-19 用户要求先用回 V1：WORLD_MAP_VERSION = 'v1' 时注册成 'WorldMapScene'；攻城 = 相邻 + 规则 B）。 */
+import {intelDetail} from '../ui/SortieIntelDetail';
 export class WorldMapSceneV1 extends Phaser.Scene {
+ private intelTap?:Phaser.GameObjects.Zone;
  private layer!:Phaser.GameObjects.Container;private selected:Selection={kind:'node',node:WORLD_NODES[0]};private detail!:Phaser.GameObjects.Text;private detailTitle!:Phaser.GameObjects.Text;private detailRule!:Phaser.GameObjects.Graphics;private seal!:ReturnType<typeof ownerSeal>;private detailBox={x:0,y:0,w:0};private action!:ReturnType<typeof worldButton>;
  private markers:Array<{node:WorldNode;root:Phaser.GameObjects.Container}>=[];private cityMarkers:CityMarker[]=[];private links!:Phaser.GameObjects.Graphics;private legend?:Phaser.GameObjects.Container;
  private era:EraId=1;private owned:string[]=[];private capturedEver:string[]=[];private siegeModal?:Phaser.GameObjects.Container;private territory?:Phaser.GameObjects.Container;private alerts:CityAlert[]=[];private notice?:Phaser.GameObjects.Container;
@@ -99,7 +102,7 @@ export class WorldMapSceneV1 extends Phaser.Scene {
  /** 可攻标记 / 不可攻原因 / 「下一步」引导（2026-11-18）。 */
  private status=new Map<string,CityStatus>();private guide?:Phaser.GameObjects.Graphics;private guideLabel?:Phaser.GameObjects.Container;private guideMark?:Phaser.GameObjects.Image;private guidePin?:{chapter:TimelineChapterId;stage:number};private guideEdge?:Phaser.GameObjects.Container;private guideTarget?:{x:number;y:number;from:{x:number;y:number};text:string;id:string};
  constructor(){super('WorldMapScene');}
- preload(){if(!worldUnlocked()&&!isChapterTestRun())return;worldAssets(this,'strategy_art',GRAND_MAP?'assets/world/grand/overview.webp':'assets/world/strategy-map.webp');if(GRAND_MAP)worldAssets(this,'world_water','assets/world/grand/water_mask.png');if(GRAND_MAP&&!this.textures.exists('wgrand_ambient'))this.load.spritesheet('wgrand_ambient','assets/world/grand/ambient.png',{frameWidth:256,frameHeight:256});if(GRAND_MAP&&!this.textures.exists('wgrand_banner'))this.load.spritesheet('wgrand_banner','assets/world/grand/banner_wave.png',{frameWidth:192,frameHeight:128});
+ preload(){if(!worldUnlocked()&&!isChapterTestRun())return;loadFieldPaint(this);worldAssets(this,'strategy_art',GRAND_MAP?'assets/world/grand/overview.webp':'assets/world/strategy-map.webp');if(GRAND_MAP)worldAssets(this,'world_water','assets/world/grand/water_mask.png');if(GRAND_MAP&&!this.textures.exists('wgrand_ambient'))this.load.spritesheet('wgrand_ambient','assets/world/grand/ambient.png',{frameWidth:256,frameHeight:256});if(GRAND_MAP&&!this.textures.exists('wgrand_banner'))this.load.spritesheet('wgrand_banner','assets/world/grand/banner_wave.png',{frameWidth:192,frameHeight:128});
   // W5 城池徽框与军旗（缩小显示，用线性过滤）
   for(const [key,url] of Object.entries(MARKER_FILES))worldAssets(this,key,url);
   if(MARKERS_V2)for(const [key,url] of Object.entries(CITY_ART_FILES))worldAssets(this,key,url);
@@ -564,11 +567,34 @@ export class WorldMapSceneV1 extends Phaser.Scene {
  }
  /** 详情面板：标题 + 势力色分隔线 + 正文 + 旗印。 */
  private setDetail(title:string,color:number,glyph:string,body:string){
+  this.intelTap?.destroy(); this.intelTap=undefined;
+  this.detailTitle.off('pointerup',this.openFullIntel,this).disableInteractive();
+  if(!this.card)this.detail.setMaxLines(0);
+  const s=this.selected, chapter=s.kind==='stage'?s.chapter:s.kind==='node'&&!s.node.side&&!s.node.challenge&&!s.node.gauntlet?this.chapterOf(s.node)?.id:undefined;
+  if(chapter){
+   const save=loadWorld(), stage=s.kind==='stage'?s.stage:chapterStagesDone(chapter,save)+1;
+   if(stageOpen(chapter,stage,save)||isChapterTestRun()){
+    const intel=intelDetail(this,chapter,stage,()=>this.refresh());
+    if(intel){
+     body=intel.line+'\n'+intel.detail+'\n'+body;
+     if(!this.card){
+       const room=this.actionHome.y-this.action.image.displayHeight/2-this.detail.y-6;
+       const lines=Math.max(2,Math.floor(room/(this.detail.getTextMetrics().fontSize+this.detail.lineSpacing+2)));
+       if(this.detail.getWrappedText(body).length>lines){
+         title+=' · 详情'; this.detail.setMaxLines(lines);
+         this.detailTitle.setInteractive({useHandCursor:true}).on('pointerup',this.openFullIntel,this);
+       }
+     }
+     if(intel.toggle)this.intelTap=this.add.zone(this.detail.x,this.detail.y,this.detailBox.w,this.card?37:49).setOrigin(0).setDepth(8).setName('sortie-intel-switch').setInteractive({useHandCursor:true}).on('pointerup',intel.toggle);
+    }
+   }
+  }
   this.detailTitle.setText(title);this.seal.set(color,glyph);
   const y=this.detailTitle.y+this.detailTitle.height+4,w=Math.min(this.detailBox.w,Math.max(this.detailTitle.width+60,300));
   this.detailRule.clear().fillStyle(color,1).fillRect(this.detailTitle.x,y,w*.35,2).fillStyle(0xc9a35e,.55).fillRect(this.detailTitle.x+w*.35,y+.5,w*.65,1);
   this.detail.setText(body);this.detailFull=body;if(this.card){const w=this.detail.getWrappedText(body);this.detailView?.setText(w.length>2?w[0]+'\n'+(w[1].length>=Math.max(...w.map(l=>l.length))-1?w[1].replace(/.$/,'…'):w[1]+' …'):w.join('\n')); /* 第二行本来就短（如「你的城池」）时不吃掉末字，在后面加省略号 */} /* 电脑版小卡两行放不下：第二行以「…」收尾，全文悬停可见 */
  }
+ private openFullIntel(){if(this.tip)this.hideTip();else this.showTip(this.detailFull,this.detail.x,this.detailTitle.y-2,0);}
  private refresh(){this.refreshInner();this.syncInks();}
  /** 攻城 / 军情 / 时局弹窗底板：电脑版漆底描金（2026-11-17 用户批准 UI 审查 C），手机仍用原底板。 */
  private modalPanel(pw:number,ph:number):Phaser.GameObjects.GameObject{if(W<=600)return panel(this,W/2,H/2,pw,ph);return lqFloat(this,W/2,H/2,pw,ph);} // 电脑版不画金边大框（2026-11-21）

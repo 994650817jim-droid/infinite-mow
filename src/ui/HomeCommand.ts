@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import {isEnglish} from '../i18n/language';
 import {HEADING_FONT,RENDER_SCALE,IS_DESKTOP} from '../config';
 import {uiSfx} from '../systems/Sfx';
 import {lqButton,lqLabelColor,type LqState} from './LacquerKit';
@@ -101,7 +102,7 @@ export function homeCommand(scene:Phaser.Scene,x:number,y:number,width:number,he
  else g=scene.add.image(x,y,commandTexture(scene,width,height,primary,enabled?'normal':'disabled')).setDisplaySize(width+PAD*2,height+PAD*2);
  const hit=scene.add.rectangle(x,y,width,height,0,0.001);if(enabled)hit.setInteractive({useHandCursor:true});
  const size=fontSize??(primary?Math.min(24,Math.round(height*.4)):Math.min(18,Math.round(height*.34)));
- const caption=scene.add.text(x,y,label,{fontFamily:HEADING_FONT,fontSize:size+'px',fontStyle:'bold',color:!enabled?(art?'#3a332a':'#8e8576'):primary?'#f8e6bf':'#e8d3a6',resolution:2}).setOrigin(.5).setLetterSpacing(primary?6:label.length>4?1:3).setShadow(0,1,'#120a05',3,true,true);
+ const caption=scene.add.text(x,y,label,{fontFamily:HEADING_FONT,fontSize:size+'px',fontStyle:'bold',color:!enabled?(art?'#3a332a':'#8e8576'):primary?'#f8e6bf':'#e8d3a6',resolution:2}).setOrigin(.5).setLetterSpacing(isEnglish()?0:primary?6:label.length>4?1:3).setShadow(0,1,'#120a05',3,true,true);
  // 水墨底的浅灰笔触上，米色字对比不足（主城底栏 15px 尤甚）：加一圈深墨描边
  if(art&&enabled)caption.setStroke(primary?'#2a0c06':'#16100a',primary?3:4);
  let current:CommandState='normal';
@@ -230,7 +231,7 @@ export function inkSkin(scene:Phaser.Scene,target:Phaser.GameObjects.Text,size:(
  */
 export function homeLqCommand(scene:Phaser.Scene,x:number,y:number,width:number,height:number,label:string,fontSize=17,enabled=true){
  const g=scene.add.graphics(),hit=scene.add.rectangle(x,y,width,height,0,0.001);if(enabled)hit.setInteractive({useHandCursor:true});
- const caption=scene.add.text(x,y,label,{fontFamily:HEADING_FONT,fontSize:fontSize+'px',color:'#ffe9bd',resolution:2}).setOrigin(.5).setLetterSpacing(2).setShadow(0,1,'#120a05',3,true,true);
+ const caption=scene.add.text(x,y,label,{fontFamily:HEADING_FONT,fontSize:fontSize+'px',color:'#ffe9bd',resolution:2}).setOrigin(.5).setLetterSpacing(isEnglish()?0:2).setShadow(0,1,'#120a05',3,true,true);
  let current='normal';
  const paint=(state:string='normal')=>{
   current=state;const st:LqState=!hit.input?.enabled?'off':state==='hover'?'hover':state==='pressed'?'down':state==='selected'?'on':'idle';

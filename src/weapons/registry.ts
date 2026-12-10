@@ -1,8 +1,10 @@
+import { expandingPaint } from '../ui/FieldPaint';
 import type Phaser from 'phaser';
 import type { Enemy } from '../entities/Enemy';
 import type { Player } from '../entities/Player';
 import type { SpatialGrid } from '../systems/SpatialGrid';
 import type { Sfx } from '../systems/Sfx';
+import type { StrikeContact } from '../systems/StrikeContact';
 import type { PlayerStats, WeaponId, WeaponState } from '../types';
 import { PASSIVE_RULES } from '../data/passives';
 import { TIANHUO_DEF, tianhuoBehavior } from './zhugeTianhuo';
@@ -24,6 +26,11 @@ import { ZHENBEI_DEF, LIANHUAN_DEF, SUN_KNIVES_DEF, DIAOCHAN_FANS_DEF, zhenbeiBe
 export { zhenbeiCracks, lianhuanLinksPerMine, sunOrbitKnives, sunThrowCount, sunThrowPierce, diaochanFanCount } from './heroWeapons';
 
 export interface WeaponBolt {
+  /** Only the Changan encounter's piercing enemy bolt can hit its own side. */
+  borrowedFrom?:number;
+  /** Bow-hand trajectory projected onto ground-level cover. */
+  drillFlight?: {lift:number; slope:number; finalLift:number; guardFaces?:boolean};
+  root?:import('../systems/SchoolVariantCombat').RootAttack;
   img: Phaser.GameObjects.Image; vx: number; vy: number; life: number;
   damage: number; bounce: number; active: boolean;
   lastHit: Enemy | null; hitIds: Set<number>;
@@ -35,20 +42,26 @@ export interface WeaponBolt {
   ally?: { hero: string; credit: (damage: number) => void };
 }
 
-export interface SpearShot {
+export interface SpearShot { cast:WeaponHost;
   img: Phaser.GameObjects.Image; sx: number; sy: number; dirX: number; dirY: number;
   len: number; halfWidth: number; width: number; cap: number;
   priority?:Enemy; priorityLife?:number;
+  thrust?: { reach: number; clearLength: number; releaseSound: boolean };
   hit: Set<number>; roundHit: Map<number, number>; elapsed: number; delay: number; done: boolean;
 }
 
 /** 行为只依赖明确的战斗接口，不依赖整份 GameScene。 */
 export interface WeaponHost {
+  readonly commander?: boolean;
+  /** Snapshot the initiating hero and voluntary movement for the whole cast, including delayed hits. */
+  beginAttack?():WeaponHost;
   readonly player: Player; readonly enemies: Enemy[]; readonly grid: SpatialGrid<Enemy>;
   readonly add: Phaser.GameObjects.GameObjectFactory; readonly time: Phaser.Time.Clock;
   readonly combatNow: number; readonly cameras: Phaser.Cameras.Scene2D.CameraManager;
   readonly sfx: Sfx; readonly over: boolean; readonly spearShots: SpearShot[]; readonly bolts: WeaponBolt[];
-  hitEnemy(enemy: Enemy, damage: number, now: number, source: 'melee' | 'arrow' | 'fire'): boolean;
+  hitEnemy(enemy: Enemy, damage: number, now: number, source: 'melee' | 'arrow' | 'fire', derived?: 'secondary', contact?: StrikeContact): boolean;
+  readonly spearBlocked?: (ax: number, ay: number, bx: number, by: number) => boolean;
+  spearFootprint?(target: Enemy): {left: number; right: number; top: number; bottom: number} | undefined;
   /** 接下来这次 hitEnemy 必定暴击（true）/ 恢复正常（null）；诸葛亮观星爆发用。随行 host 没有（友军命中本就不暴击）。 */
   setCritOverride?(crit: boolean | null): void;
   nearestEnemy(x: number, y: number, range: number): Enemy | null;
@@ -178,6 +191,72 @@ export const SPEAR_PIERCE = [
   { len: 170, width: 28, cap: 5 },
 ];
 
+// Collision uses the ground plane. Both the drawn spear and its impact sit at the same height on the figures.
+const SPEAR_LIFT = 8;
+const SPEAR_HIT_TIME = .072;
+
+function clearSpearLength(host: WeaponHost, x: number, y: number, dx: number, dy: number, length: number): number {
+  const blocked = host.spearBlocked;
+  if (!blocked || !blocked(x, y, x + dx * length, y + dy * length)) return length;
+  let clear = 0, wall = length;
+  while (wall - clear > 1) {
+    const mid = (clear + wall) / 2;
+    if (blocked(x, y, x + dx * mid, y + dy * mid)) wall = mid;
+    else clear = mid;
+  }
+  return clear;
+}
+
+function behindSpearCover(shot: SpearShot, enemy: Enemy, clear: number): boolean {
+  const blocked = shot.cast.spearBlocked;
+  if (!blocked) return false;
+  if (clear < shot.len) {
+    const x = shot.sx + shot.dirX * clear, y = shot.sy + shot.dirY * clear;
+    const box = enemy.isSupplySlot ? shot.cast.spearFootprint?.(enemy) : undefined;
+    // The navigation sweep has a one-pixel radius. A destructible's near face can itself end the ray.
+    if (box && x >= box.left - 2 && x <= box.right + 2 && y >= box.top - 2 && y <= box.bottom + 2) return false;
+    if (distPointToSegment(enemy.x, enemy.y, shot.sx, shot.sy, x, y) > enemy.radius + shot.halfWidth) return true;
+  }
+  return blocked(shot.sx, shot.sy, enemy.x, enemy.y);
+}
+
+function spearContact(shot: SpearShot, enemy: Enemy): { reach: number; contact: StrikeContact } {
+  const x = enemy.x - shot.sx, y = enemy.y - shot.sy;
+  const along = x * shot.dirX + y * shot.dirY, side = y * shot.dirX - x * shot.dirY;
+  const radius = enemy.radius;
+  const reach = Math.min(shot.thrust?.clearLength ?? shot.len, Math.max(0, along - Math.sqrt(Math.max(0, radius * radius - side * side))));
+  // A graze touches the side of the blade, up to half its width away from its centreline.
+  const edge = Math.sign(side) * Math.max(0, Math.abs(side) - radius);
+  return { reach, contact: { kind: 'spear', dx: shot.dirX, dy: shot.dirY,
+    x: shot.sx + shot.dirX * reach - shot.dirY * edge,
+    y: shot.sy + shot.dirY * reach + shot.dirX * edge - SPEAR_LIFT } };
+}
+
+function drawZhaoyunThrust(shot: SpearShot, reach: number, age: number): void {
+  const ready = Math.min(23, reach * .45);
+  let tip = ready, heel = -14, alpha = .92;
+  if (age < .034) {
+    // Draw the weapon hand back during the first two poses.
+    const pull = age / .034;
+    tip += 7 * (1 - pull);
+    heel -= 8 * pull;
+  } else if (age < SPEAR_HIT_TIME) {
+    const t = (age - .034) / (SPEAR_HIT_TIME - .034);
+    tip += (reach - ready) * t * t;
+    heel = -22 + 25 * t;
+  } else {
+    // Briefly hold contact even if the update crosses the release time by a frame.
+    const back = Math.min(1, Math.max(0, (age - .112) / .115));
+    tip = reach + (ready - reach) * back;
+    heel = 3 - 17 * back;
+    alpha = 1 - back * .85;
+  }
+  tip = Math.min(tip, shot.thrust?.clearLength ?? shot.len);
+  const length = Math.max(1, tip - heel), middle = tip - length / 2;
+  shot.img.setVisible(true).setPosition(shot.sx + shot.dirX * middle, shot.sy - SPEAR_LIFT + shot.dirY * middle)
+    .setDisplaySize(length, Math.min(shot.width, 7 + length * .11)).setAlpha(alpha);
+}
+
 /** 武器行为：保持旧版判定、视觉与音效不变，不做玩法改动。 */
 export const WEAPON_BEHAVIORS: Record<WeaponId, (host: WeaponHost, weapon: WeaponState, dt: number, time: number) => void> = {
   spear_orbit: (host, weapon, dt, time) => {
@@ -191,27 +270,31 @@ export const WEAPON_BEHAVIORS: Record<WeaponId, (host: WeaponHost, weapon: Weapo
       const shot = host.spearShots[i];
       shot.elapsed += dt;
       if (shot.elapsed < shot.delay) continue;
-      const t = Math.min(1, (shot.elapsed - shot.delay) / 0.16);
-      // Visual timeline is independent of the unchanged 72ms hit check below.
       const age = shot.elapsed - shot.delay;
-      const extend = Math.min(1, Math.max(0, (age - .018) / .054));
-      const ease = 1 - Math.pow(1 - extend, 3);
-      const retract = Math.min(1, Math.max(0, (age - .098) / .142));
-      const lengthRatio = age < .098 ? .18 + .82 * ease : 1 - .58 * retract;
-      const curLen = shot.len * lengthRatio;
-      // Move the shaft forward, hold at contact, then draw it back.
-      const handOffset = age < .098 ? -8 * (1 - ease) : -18 * retract;
-      const alpha = age < .018 ? .55 : age < .12 ? 1 : Math.max(0, 1 - (age - .12) / .12);
-      shot.img
-        .setVisible(true)
-        .setPosition(shot.sx + shot.dirX * (handOffset + curLen / 2), shot.sy + shot.dirY * (handOffset + curLen / 2))
-        .setDisplaySize(curLen, shot.width * (1 + .12 * (1 - retract)))
-        .setAlpha(alpha);
-      if (!shot.done && t >= 0.45) {
+      if (shot.thrust) {
+        if (shot.thrust.releaseSound && age >= .034) {
+          shot.cast.sfx.play('atk_spear');
+          shot.thrust.releaseSound = false;
+        }
+      } else {
+        const extend = Math.min(1, Math.max(0, (age - .018) / .054));
+        const ease = 1 - Math.pow(1 - extend, 3);
+        const retract = Math.min(1, Math.max(0, (age - .098) / .142));
+        const lengthRatio = age < .098 ? .18 + .82 * ease : 1 - .58 * retract;
+        const curLen = shot.len * lengthRatio;
+        const handOffset = age < .098 ? -8 * (1 - ease) : -18 * retract;
+        const alpha = age < .018 ? .55 : age < .12 ? 1 : Math.max(0, 1 - (age - .12) / .12);
+        shot.img.setVisible(true)
+          .setPosition(shot.sx + shot.dirX * (handOffset + curLen / 2), shot.sy + shot.dirY * (handOffset + curLen / 2))
+          .setDisplaySize(curLen, shot.width * (1 + .12 * (1 - retract))).setAlpha(alpha);
+      }
+      if (!shot.done && age >= SPEAR_HIT_TIME) {
         shot.done = true;
+        if (shot.thrust) shot.thrust.clearLength = clearSpearLength(shot.cast, shot.sx, shot.sy, shot.dirX, shot.dirY, shot.len);
         const ex = shot.sx + shot.dirX * shot.len;
         const ey = shot.sy + shot.dirY * shot.len;
         let hitCount = 0;
+        let furthestContact = 0;
         const preferred=shot.priority?.active&&shot.priority.spawnId===shot.priorityLife?shot.priority:null;
         const hitOrder=preferred?[preferred,...host.enemies.filter(e=>e!==preferred)]:host.enemies;
         for (const e of hitOrder) {
@@ -220,14 +303,21 @@ export const WEAPON_BEHAVIORS: Record<WeaponId, (host: WeaponHost, weapon: Weapo
           if (shot.hit.has(e.spawnId)) continue;              // 每枪同一敌人最多一次
           if ((shot.roundHit.get(e.spawnId) ?? 0) >= 2) continue; // 每轮同一敌人最多两枪
           if (distPointToSegment(e.x, e.y, shot.sx, shot.sy, ex, ey) > shot.halfWidth + e.radius) continue;
+          if (shot.thrust && behindSpearCover(shot, e, shot.thrust.clearLength)) continue;
           shot.hit.add(e.spawnId);
           shot.roundHit.set(e.spawnId, (shot.roundHit.get(e.spawnId) ?? 0) + 1);
-          host.hitEnemy(e, damage, time, 'melee');
+          if (shot.thrust) {
+            const point = spearContact(shot, e);
+            if (!e.invulnerable && e.hp > 0) furthestContact = Math.max(furthestContact, point.reach);
+            shot.cast.hitEnemy(e, damage, time, 'melee', undefined, point.contact);
+          } else shot.cast.hitEnemy(e, damage, time, 'melee');
           hitCount += 1;
           if (hitCount >= shot.cap) break;                    // 单枪命中上限
         }
+        if (shot.thrust && furthestContact > 0) shot.thrust.reach = furthestContact;
         // 出手音效改在出枪时播（atk_spear）；命中声由打击感系统负责
       }
+      if (shot.thrust) drawZhaoyunThrust(shot, shot.thrust.reach, age);
       if (shot.elapsed >= 0.24 + shot.delay) {
         shot.img.destroy();
         host.spearShots.splice(i, 1);
@@ -235,6 +325,8 @@ export const WEAPON_BEHAVIORS: Record<WeaponId, (host: WeaponHost, weapon: Weapo
     }
     weapon.cooldownLeft -= dt;
     if (weapon.cooldownLeft > 0) return;
+
+    host=host.beginAttack?.()??host;
     const spearAm = host.player.passive.rangeMultiplier('spear_orbit'); // 智力范围加成：枪长
     const priority=host.priorityTarget?.(pierce.len*host.player.growth.spearLengthMultiplier()*spearAm-6)??null;
     // 只锁定这一枪真正刺得到的敌人（与下方线段命中判定同一出枪点与枪长），
@@ -287,7 +379,7 @@ export const WEAPON_BEHAVIORS: Record<WeaponId, (host: WeaponHost, weapon: Weapo
       }
       host.heroFx?.('roar', px, py - 10, R.roarRadius * 2.6);
       if (HINT_MOCK === 'b') groundScar(host.player.sprite.scene, px, py, R.roarRadius, 'crack');
-      if (!HINT_MOCK) for (let k = 0; k < 2; k++) { const ring = host.add.circle(px, py - 6, 30, 0xffd27a, 0).setStrokeStyle(6 - k * 2, k ? 0xff8a3c : 0xffe2a0, .9).setDepth(41); ring.scene.tweens.add({ targets: ring, radius: R.roarRadius, alpha: 0, delay: k * 90, duration: 420, onComplete: () => ring.destroy() }); }
+      if (!HINT_MOCK) for (let k = 0; k < 2; k++) expandingPaint(host.player.sprite.scene, 'impact', px, py - 6, 60, R.roarRadius * 2, 41, 420, k * 90);
       host.cameras.main.shake(160, .006); host.sfx.play('atk_roar');
     }
     const spearLength = pierce.len * passiveCast.spearLengthMul * host.player.growth.spearLengthMultiplier() * spearAm;
@@ -306,12 +398,13 @@ export const WEAPON_BEHAVIORS: Record<WeaponId, (host: WeaponHost, weapon: Weapo
     const roundHit = new Map<number, number>(); // 每轮重置
     const sx = host.player.x;
     const sy = host.player.y - 6;
+    const zhaoyun = host.commander && host.player.passive.characterId === 'zhaoyun';
     for (let i = 0; i < chosen.length; i += 1) {
       const target = chosen[i];
       const dx = target.x - sx;
       const dy = target.y - sy;
       const dist = Math.hypot(dx, dy) || 1;
-      const dirX = dx / dist;
+      const dirX = zhaoyun && dx === 0 && dy === 0 ? 1 : dx / dist;
       const dirY = dy / dist;
       const angle = Math.atan2(dy, dx);
       const img = host.add
@@ -321,11 +414,13 @@ export const WEAPON_BEHAVIORS: Record<WeaponId, (host: WeaponHost, weapon: Weapo
         .setDepth(40)
         .setVisible(false);
       { const tint = HERO_TINT[host.player.passive.characterId]; if (tint) img.setTint(tint); }
-      host.sfx.play('atk_spear');
-      host.spearShots.push({
+      const clearLength = zhaoyun ? clearSpearLength(host, sx, sy, dirX, dirY, spearLength) : spearLength;
+      const thrust = zhaoyun ? { reach: Math.min(clearLength, Math.max(0, dist - target.radius)), clearLength, releaseSound: i === 0 } : undefined;
+      if (!thrust) host.sfx.play('atk_spear');
+      host.spearShots.push({ cast:host,
         // 指向营寨优先目标或首领/精锐的那一枪，命中判定先结算该目标，避免单枪上限被沿途小兵占满
         img, sx, sy, dirX, dirY,priority:target===priority||target===focus?target:undefined,priorityLife:target.spawnId,
-        len: spearLength, halfWidth: pierce.width / 2, width: pierce.width, cap: pierce.cap + mastery,
+        len: spearLength, thrust, halfWidth: pierce.width / 2, width: pierce.width, cap: pierce.cap + mastery,
         hit: new Set<number>(), roundHit,
         elapsed: 0, delay: i * 0.025, done: false,
       });
@@ -335,6 +430,8 @@ export const WEAPON_BEHAVIORS: Record<WeaponId, (host: WeaponHost, weapon: Weapo
   crossbow: (host, weapon, dt, time) => {
     weapon.cooldownLeft -= dt;
     if (weapon.cooldownLeft > 0) return;
+
+    host=host.beginAttack?.()??host;
     const xbAm = host.player.passive.rangeMultiplier('crossbow'); // 智力范围加成：射程 / 分射 / 扇射距离
     const target = smartTarget(host, 500 * xbAm); // 统一索敌：首领 > 精锐 > 群怪 > 最近
     if (!target) return;
@@ -378,6 +475,8 @@ export const WEAPON_BEHAVIORS: Record<WeaponId, (host: WeaponHost, weapon: Weapo
   guandao: (host, weapon, dt, time) => {
     weapon.cooldownLeft -= dt;
     if (weapon.cooldownLeft > 0) return;
+
+    host=host.beginAttack?.()??host;
     const level = weapon.level;
     const def = WEAPON_DEFS.guandao;
     const damage = def.damage(level, host.player.stats) * host.player.growth.damageMultiplier(time);

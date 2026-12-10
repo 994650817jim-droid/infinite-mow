@@ -4,6 +4,7 @@ import type { Player } from '../entities/Player';
 import { DEPTH, FONT, GAME_HEIGHT, GAME_WIDTH, HEADING_FONT, actorDepth } from '../config';
 import { playSheet } from './SkillFxSheets';
 import { bossDeathKey } from './BossDeathArt';
+import { FIELD_PAINT } from '../ui/FieldPaint';
 
 /**
  * 首领倒地 → 掉宝箱 → 主将走过去捡起遗物 → 才进下一阶段（用户 2026-11-17：「每次boss死亡后做个倒地动画，然后掉落宝箱，走过去会捡起遗物。然后才下一阶段」）。
@@ -49,12 +50,13 @@ export function playBossFall(scene: Phaser.Scene, boss: Enemy, movesKey?: string
 }
 
 export class BossChest {
-  private img?: Phaser.GameObjects.Image; private glow?: Phaser.GameObjects.Ellipse;
-  private arrow: Phaser.GameObjects.Graphics; private label: Phaser.GameObjects.Text;
+  private img?: Phaser.GameObjects.Image; private glow?: Phaser.GameObjects.Image;
+  private arrow: Phaser.GameObjects.Image; private label: Phaser.GameObjects.Text;
   private readyAt: number; private opened = false; private finished = false; private popup?: Phaser.GameObjects.Container;
   constructor(private h: ChestHost, readonly x: number, readonly y: number, now: number) {
     this.readyAt = now + CHEST.dropDelayMs;
-    this.arrow = h.scene.add.graphics().setDepth(DEPTH.hud - 5).setName('boss-chest-arrow');
+    this.arrow = h.scene.add.image(0, 0, FIELD_PAINT, 'arrow').setDisplaySize(38, 15).setDepth(DEPTH.hud - 5)
+      .setName('boss-chest-arrow').setVisible(false);
     this.label = h.scene.add.text(0, 0, '宝箱', { fontFamily: FONT, fontSize: '14px', color: '#ffe7a8', stroke: '#1a1310', strokeThickness: 4, resolution: 2 }).setOrigin(.5).setDepth(DEPTH.hud - 5).setVisible(false);
   }
   get ready(): boolean { return !!this.img; }
@@ -63,16 +65,14 @@ export class BossChest {
   update(now: number): void {
     if (this.finished) return;
     if (!this.img && now >= this.readyAt) this.drop();
-    if (!this.img || this.opened) { this.arrow.clear(); this.label.setVisible(false); return; }
+    if (!this.img || this.opened) { this.arrow.setVisible(false); this.label.setVisible(false); return; }
     const p = this.h.player, dx = this.x - p.x, dy = this.y - p.y, d = Math.hypot(dx, dy);
     if (d <= CHEST.reach + p.radius) { this.open(); return; }
     // 指向宝箱的箭头（离得远时）
-    this.arrow.clear(); this.label.setVisible(false);
+    this.arrow.setVisible(false); this.label.setVisible(false);
     if (d > CHEST.arrowFrom) {
       const a = Math.atan2(dy, dx), r = 74, bob = Math.sin(now / 160) * 4, cx = p.x + Math.cos(a) * (r + bob), cy = p.y - 30 + Math.sin(a) * (r + bob);
-      const pt = (l: number, w: number) => [cx + Math.cos(a) * l - Math.sin(a) * w, cy + Math.sin(a) * l + Math.cos(a) * w] as const;
-      const [x1, y1] = pt(16, 0), [x2, y2] = pt(-10, -11), [x3, y3] = pt(-10, 11);
-      this.arrow.fillStyle(0x1a1310, .85).fillTriangle(...pt(19, 0), ...pt(-12, -14), ...pt(-12, 14)).fillStyle(0xf2c27a, 1).fillTriangle(x1, y1, x2, y2, x3, y3);
+      this.arrow.setPosition(cx, cy).setRotation(a).setVisible(true);
       this.label.setVisible(true).setPosition(cx - Math.cos(a) * 26, cy - Math.sin(a) * 26 - 12);
     }
   }
@@ -81,16 +81,17 @@ export class BossChest {
 
   private drop(): void {
     const s = this.h.scene;
-    this.glow = s.add.ellipse(this.x, this.y + 12, 78, 24, 0xf3d48a, .32).setDepth(actorDepth(this.y) - .1).setBlendMode(Phaser.BlendModes.ADD).setName('boss-chest-glow');
+    this.glow = s.add.image(this.x, this.y + 12, FIELD_PAINT, 'ring').setDisplaySize(78, 24).setTint(0xffdb92).setAlpha(.48)
+      .setDepth(actorDepth(this.y) - .1).setBlendMode(Phaser.BlendModes.ADD).setName('boss-chest-glow');
     this.img = s.add.image(this.x, this.y - 60, 'item_chest', 0).setDisplaySize(72, 60).setOrigin(.5, .9).setDepth(actorDepth(this.y)).setName('boss-chest');
     s.tweens.add({ targets: this.img, y: this.y + 10, duration: 380, ease: 'Bounce.easeOut' });
     s.tweens.add({ targets: this.glow, alpha: .12, duration: 700, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
     this.h.sfx('pickup');
   }
   private open(): void {
-    this.opened = true; this.arrow.clear(); this.label.setVisible(false);
+    this.opened = true; this.arrow.setVisible(false); this.label.setVisible(false);
     const s = this.h.scene; this.img!.setFrame(1); this.h.sfx('bossVolley');
-    s.time.delayedCall(450, () => this.img?.setFrame(2));
+    s.time.delayedCall(450, () => { if (this.img?.active) this.img.setFrame(2); });
     const loot = this.h.grant();
     this.showPopup(loot);
   }
@@ -115,9 +116,14 @@ export class BossChest {
     if (this.finished) return; this.finished = true;
     const p = this.popup; this.popup = undefined;
     if (p?.active) this.h.scene.tweens.add({ targets: p, alpha: 0, duration: 200, onComplete: () => p.destroy() });
+    if (this.glow) this.h.scene.tweens.killTweensOf(this.glow);
     this.h.scene.tweens.add({ targets: [this.img, this.glow].filter(Boolean), alpha: 0, delay: 300, duration: 500 });
     this.h.done();
   }
-  clear(): void { this.arrow.destroy(); this.label.destroy(); this.popup?.destroy(); this.img?.destroy(); this.glow?.destroy(); }
+  clear(): void {
+    this.finished = true;
+    for (const obj of [this.img, this.glow, this.popup]) if (obj) { this.h.scene.tweens.killTweensOf(obj); obj.destroy(); }
+    this.arrow.destroy(); this.label.destroy();
+  }
   snapshot() { return { ready: this.ready, opened: this.opened, done: this.finished, x: this.x, y: this.y }; }
 }

@@ -65,10 +65,34 @@ export const TREASURES = {
 } as const satisfies Record<string, { name: string; tag: BuildTag; desc: string }>;
 export type TreasureId = keyof typeof TREASURES;
 /** 构筑存档：只存战法（宝物由穿着的信物注入）。2026-11-19 流派重做：开发期不兼容旧档，读档时丢掉已删除的旧 id。 */
-export interface BuildSnapshot { tactics: Partial<Record<TacticId, number>>; /** 军需商人花粮买的战法等级 / 心法（重整构筑保留，2026-11-19）。 */ bought?: Partial<Record<TacticId, number>>; boughtManuals?: BuildTag[]; treasures?: TreasureId[]; /** 军需商人「流派心法」研读过的派（每派一次，各 +1 势，本次征程有效）。 */ manuals?: BuildTag[]; }
+import { VARIANTS, readVariant, type VariantId, type VariantParent, type VariantRecord } from './buildVariants';
+export interface BuildSnapshot { variant?: VariantRecord; secondVariant?: VariantRecord; tactics: Partial<Record<TacticId, number>>; /** 军需商人花粮买的战法等级 / 心法（重整构筑保留，2026-11-19）。 */ bought?: Partial<Record<TacticId, number>>; boughtManuals?: BuildTag[]; treasures?: TreasureId[]; /** 军需商人「流派心法」研读过的派（每派一次，各 +1 势，本次征程有效）。 */ manuals?: BuildTag[]; }
 /** 一派势的来源（构筑总览分项显示）。 */
 export interface ShiSources { tactics: number; treasures: number; extra: number; bonus: number; manual: number }
 export class BuildState {
+ variant?: VariantRecord;
+ private secondVariant?: VariantRecord;
+ variantReadIssues: string[] = [];
+ variantsEnabled = false;
+ savedVariants(): VariantId[] {
+   return [this.variant, this.secondVariant].flatMap(r=>r ? [r.id] : []);
+ }
+ activeVariants(): VariantId[] { return this.variantsEnabled ? this.savedVariants() : []; }
+ variantFor(parent: VariantParent): VariantId | undefined {
+   if (!this.variantsEnabled) return;
+   if (this.variant && VARIANTS[this.variant.id].parent===parent) return this.variant.id;
+   if (this.secondVariant && VARIANTS[this.secondVariant.id].parent===parent) return this.secondVariant.id;
+ }
+ actionVariant(): VariantId | undefined {
+   if (!this.variantsEnabled) return;
+   if (this.variant && VARIANTS[this.variant.id].action) return this.variant.id;
+   if (this.secondVariant && VARIANTS[this.secondVariant.id].action) return this.secondVariant.id;
+ }
+ variantReplaces(parent: VariantParent):boolean { return this.variantFor(parent)!==undefined; }
+ setVariants(ids: readonly VariantId[]) {
+   const record=(id?:VariantId):VariantRecord|undefined=>id ? {v:1,id} : undefined;
+   this.variant=record(ids[0]); this.secondVariant=record(ids[1]);
+ }
  tactics: Partial<Record<TacticId, number>> = {};
  /** 本局生效的宝物 = 穿着的机制类信物（CharmEffects 注入）。 */
  treasures: TreasureId[] = [];
@@ -134,9 +158,21 @@ export class BuildState {
  }
  /** 某派当前档位（0 / 2 / 4 / 6）。 */
  tier(s: BuildTag): 0 | 2 | 4 | 6 { return tierOf(this.tags()[s]); }
- snapshot(): BuildSnapshot { return { tactics: { ...this.tactics }, ...(this.manuals.length ? { manuals: [...this.manuals] } : {}), ...(Object.keys(this.bought).length ? { bought: { ...this.bought } } : {}), ...(this.boughtManuals.length ? { boughtManuals: [...this.boughtManuals] } : {}) }; }
- restore(data?: BuildSnapshot): void { this.tactics = {}; for (const [id, lv] of Object.entries(data?.tactics ?? {})) if (id in TACTICS && typeof lv === 'number') this.tactics[id as TacticId] = Math.max(0, Math.min(5, lv));
+ snapshot(): BuildSnapshot { return { ...(this.variant ? {variant:{...this.variant}} : {}), ...(this.secondVariant ? {secondVariant:{...this.secondVariant}} : {}), tactics: { ...this.tactics }, ...(this.manuals.length ? { manuals: [...this.manuals] } : {}), ...(Object.keys(this.bought).length ? { bought: { ...this.bought } } : {}), ...(this.boughtManuals.length ? { boughtManuals: [...this.boughtManuals] } : {}) }; }
+ restore(data?: BuildSnapshot): void { this.tactics = {}; for (const [id, lv] of Object.entries(data?.tactics ?? {})) if (Object.hasOwn(TACTICS,id) && Number.isFinite(lv)) this.tactics[id as TacticId] = Math.max(0, Math.min(5, Math.floor(lv)));
+
   this.manuals = [...new Set((Array.isArray(data?.manuals) ? data.manuals : []).filter(s => SCHOOL_IDS.includes(s)))];
+  this.variantReadIssues = [];
+  const retained:VariantId[] = [], majors = this.majors();
+  for (const [field, raw] of Object.entries({variant:data?.variant,secondVariant:data?.secondVariant})) {
+    if (raw === undefined) continue;
+    const r=readVariant(raw, id=>this.rank(id));
+    const rule=r && VARIANTS[r.id];
+    if (r && rule && majors.includes(TACTICS[rule.parent].tag) &&
+      !retained.some(id=>VARIANTS[id].parent===rule.parent || (rule.action && VARIANTS[id].action))) retained.push(r.id);
+    else this.variantReadIssues.push(field+'：未知版本、变式或不满足承载/互斥条件');
+  }
+  this.setVariants(retained);
   this.bought = {}; for (const [id, lv] of Object.entries(data?.bought ?? {})) if (id in TACTICS && typeof lv === 'number' && lv > 0) this.bought[id as TacticId] = Math.min(5, lv);
   this.boughtManuals = [...new Set((Array.isArray(data?.boughtManuals) ? data.boughtManuals : []).filter(s => SCHOOL_IDS.includes(s)))]; }
  label(): string {

@@ -134,6 +134,8 @@ export function taishiciBehavior(host: WeaponHost, weapon: WeaponState, dt: numb
   st.bursts = st.bursts.filter(b => b.at !== Infinity);
   weapon.cooldownLeft -= dt;
   if (weapon.cooldownLeft > 0) return;
+
+  host=host.beginAttack?.()??host;
   let target = smartTarget(host, Math.max(TS.range, TS.throwRange * .9));
   if (!target) return;
   const reach = taishiciReach(weapon.level) * pl.passive.rangeMultiplier('donglai_ji');

@@ -4,6 +4,7 @@
  * 这样现有存档代码不用改，桌面版存档落在用户数据目录的 save.json（便于 Steam 云存档同步）。
  * 网页版没有 window.imDesktop，本模块什么都不做。
  */
+import { warbandPage } from '../systems/WarbandSession';
 interface DesktopBridge {
   platform: 'desktop';
   /** 仅自动测试（IM_TEST=1 启动）为 true。 */
@@ -18,7 +19,7 @@ interface DesktopBridge {
 export interface DisplaySettings { width: number; height: number; fullscreen: boolean; vsync: boolean; vsyncActive: boolean; resolutions: [number, number][] }
 declare global { interface Window { imDesktop?: DesktopBridge } }
 
-export const desktop: DesktopBridge | undefined = typeof window !== 'undefined' ? window.imDesktop : undefined;
+export const desktop: DesktopBridge | undefined = typeof window !== 'undefined' && !warbandPage ? window.imDesktop : undefined;
 export const IS_DESKTOP_APP = !!desktop;
 
 /** 以存档文件为后端的 Storage 实现（同步，接口与 localStorage 一致）。 */

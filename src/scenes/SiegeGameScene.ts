@@ -1,3 +1,4 @@
+import type {VariantHitContext} from '../systems/SchoolVariantCombat';
 import { DefenseObjectiveUI, type DefenseBrief } from '../ui/DefenseObjectiveUI';
 import { getCharacter } from '../data/characters';
 import { storyScroll } from '../ui/StoryScroll';
@@ -76,11 +77,14 @@ export function siegeGameSceneClass(Base: typeof GameScene) {
     private enemyCamps?: EnemyCamps; private controller?: GuanduBoss;
     private gate: Enemy | null = null; private gateLife = 0; private gateLabel?: Phaser.GameObjects.Text; private gateWarned = false;
     /** 攻城目标：帅旗 / 箭楼（可摧毁）→ 占领府衙。 */
-    private flag: {e: Enemy; life: number; art: Phaser.GameObjects.Container} | null = null;
+    private flag: {e: Enemy; life: number; art: Phaser.GameObjects.Image} | null = null;
     private towers: Array<{e: Enemy; life: number; shotAt: number; label: Phaser.GameObjects.Text}> = [];
     /** 中城样板（攻城战重做）：三段推进控制器；小城 / 大城 / 守城为 undefined，沿用原玩法。 */
     private mid?: SiegeMidCity;
-    private capturing = false; private captured = false; private captureProgress = 0; private captureG?: Phaser.GameObjects.Graphics; private captureLabel?: Phaser.GameObjects.Text; private goalText?: Phaser.GameObjects.Text;
+    private capturing = false; private captured = false; private captureProgress = 0;
+    private captureRing?: Phaser.GameObjects.Image;
+    private captureMask?: Phaser.GameObjects.Graphics;
+    private captureLabel?: Phaser.GameObjects.Text; private goalText?: Phaser.GameObjects.Text;
     /** 守军池（攻城有限守军，data/siegeMedium SIEGE_GARRISON）：spent 已出、cut 拆营扣掉；守城为 null。 */
     private garrison: {total: number; spent: number; cut: number; reinf: number} | null = null;
     /** 攻城限时（data/siegeTimer）：normal → warn（剩 60 秒预警）→ reinforce（援军抵达，仍可破城）→ 到点撤军。 */
@@ -132,7 +136,7 @@ export function siegeGameSceneClass(Base: typeof GameScene) {
       const keys = (this.registry.get('battleTextureKeys') ?? []) as string[];
       this.registry.set('battleTextureKeys', [...new Set([...keys, ...Object.keys(GUANDU_ATLAS_FILES), art.key, art.roadKey, ...paletteKeys])]);
       this.hudTexts.chapter.setText(`${this.chapter.name} · ${TIER_NAME[city.tier]}`);
-      this.flag = null; this.towers = []; this.edgeGuide = undefined; this.capturing = false; this.captured = false; this.captureProgress = 0; this.captureG = undefined; this.captureLabel = undefined; this.goalText = undefined;
+      this.flag = null; this.towers = []; this.edgeGuide = undefined; this.capturing = false; this.captured = false; this.captureProgress = 0; this.captureRing = undefined; this.captureMask = undefined; this.captureLabel = undefined; this.goalText = undefined;
       this.mid?.clear(); this.mid = undefined;
       if (midCity) this.setupMid();
       if (!this.defense) this.setupGoals();
@@ -152,8 +156,9 @@ export function siegeGameSceneClass(Base: typeof GameScene) {
       if (t === 'small' && !this.mid) {
         const e = this.supplies?.spawnCamp(0, -330, hp(SG.flagHp)) ?? null;
         if (e) {
-          e.sprite.setAlpha(0); const g = this.add.graphics(); g.lineStyle(4, 0x3a2716).lineBetween(0, 0, 0, -96); g.fillStyle(0x8c2a2a).fillRect(0, -96, 46, 32).fillStyle(0xe8c76a).fillRect(4, -92, 38, 3); g.fillStyle(0x000000, .25).fillEllipse(0, 2, 44, 12);
-          const art = this.add.container(0, -330, [g, worldText(this, 24, -82, '帅', 18, '#ffe1a0').setOrigin(.5)]).setDepth(actorDepth(-330)).setName('siege-flag'); this.flag = {e, life: e.spawnId, art};
+          e.sprite.setAlpha(0);
+          const art = this.add.image(e.x, e.y, 'siege_mid_hall', 5).setOrigin(.5, 1).setDisplaySize(118, 118).setDepth(actorDepth(e.y)).setName('siege-flag');
+          this.flag = {e, life: e.spawnId, art};
         }
       } else if (!this.mid) for (const x of [-250, 250]) {
         const e = this.supplies?.spawnCamp(x, -265, hp(SG.towerHp)) ?? null; if (!e) continue;
@@ -169,8 +174,14 @@ export function siegeGameSceneClass(Base: typeof GameScene) {
     private get goalsCleared() { return !this.flag && !this.towers.length && (this.city.tier !== 'large' || this.bossKilled); }
     private startCapture() {
       if (this.capturing) return; this.capturing = true;
-      this.captureG = this.add.graphics().setDepth(2).setName('siege-capture');
-      const cp = this.capturePoint; this.captureLabel = worldText(this, cp.x, cp.y - SG.capture.radius - 26, '府衙', 16, '#ffe1a0').setOrigin(.5).setStroke('#1a120b', 4).setDepth(36);
+      const cp = this.capturePoint, r = SG.capture.radius, diameter = r * 256 / 118;
+      this.captureRing = this.add.image(cp.x, cp.y, 'siege_capture', 1).setDisplaySize(diameter, diameter).setDepth(2).setName('siege-capture');
+      const fill = this.add.image(cp.x, cp.y, 'siege_capture', 1).setDisplaySize(diameter * .55, diameter * .55).setDepth(2.01).setTint(0x8fe0b4);
+      const mask = this.make.graphics({x: cp.x, y: cp.y}, false);
+      fill.setMask(mask.createGeometryMask());
+      fill.once('destroy', () => { fill.clearMask(true); mask.destroy(); });
+      this.captureMask = mask;
+      this.captureLabel = worldText(this, cp.x, cp.y - r - 26, '府衙', 16, '#ffe1a0').setOrigin(.5).setStroke('#1a120b', 4).setDepth(36);
       this.showWaveBanner('城防已破 · 占领府衙', true, '站进府衙圈内，进度满即破城');
     }
     private edgeGuide?: EdgeGuide;
@@ -195,12 +206,13 @@ export function siegeGameSceneClass(Base: typeof GameScene) {
         if (now >= t.shotAt && Math.hypot(p.x - t.e.x, p.y - (t.e.y - 70)) <= SG.towerRange) { t.shotAt = now + SG.towerShotMs; this.fireBolt(this.bullets, t.e.x, t.e.y - 80, p.x, p.y, SG.towerDamage, 0, false, SG.towerArrowSpeed, enemyArrowTexture(this, factionKey(this.owner, 'xiliang_archer_walk'))); /* 箭塔箭矢用守城势力色 */ }
       }
       if (!this.capturing && this.goalsCleared && (this.city.tier !== 'large' || !this.boss?.active)) this.startCapture();
-      if (this.capturing && this.captureG) {
+      if (this.capturing && this.captureRing && this.captureMask) {
         const c = {...SG.capture, ...this.capturePoint}, inside = Math.hypot(p.x - c.x, p.y - c.y) <= c.radius;
         let foes = 0; for (const e of this.enemies) if (e.active && !e.isSupplySlot && Math.hypot(e.x - c.x, e.y - c.y) <= c.radius) foes++;
         if (inside) this.captureProgress = Math.min(1, this.captureProgress + dt / c.seconds * (foes ? c.contestedMul : 1));
-        const g = this.captureG.clear(); g.fillStyle(0xe8c76a, inside ? .18 : .1).fillEllipse(c.x, c.y, c.radius * 2, c.radius * 1.3).lineStyle(3, foes && inside ? 0xd65a3f : 0xe8c76a, .9).strokeEllipse(c.x, c.y, c.radius * 2, c.radius * 1.3);
-        if (this.captureProgress > 0) { g.lineStyle(6, 0x8fe0b4, 1); g.beginPath(); g.arc(c.x, c.y, c.radius * .55, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * this.captureProgress); g.strokePath(); }
+        this.captureRing.setTint(foes && inside ? 0xd65a3f : 0xe8c76a).setAlpha(inside ? .95 : .7);
+        const mask = this.captureMask.clear();
+        if (this.captureProgress > 0) mask.fillStyle(0xffffff).slice(0, 0, c.radius, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * this.captureProgress, false).fillPath();
         this.captureLabel?.setText(`府衙 · 占领 ${Math.round(this.captureProgress * 100)}%${foes && inside ? ' · 有敌兵' : ''}`);
         if (this.captureProgress >= 1) { this.captured = true; this.bossKilled = true; this.finish(true, 'boss'); return; }
       }
@@ -631,12 +643,12 @@ export function siegeGameSceneClass(Base: typeof GameScene) {
       enemy.moveVx = nx * enemy.def.speed; enemy.moveVy = ny * enemy.def.speed;
       this.advanceEnemy(enemy, nx, ny, dt); return true;
     }
-    protected hitEnemy(enemy: Enemy, raw: number, now: number, source: 'melee' | 'arrow' | 'fire' = 'melee', ally = false, weaponHit = true) { if (enemy === this.boss && this.controller) { raw *= this.controller.incoming(ally); this.controller.hit(now); } if (enemy === this.boss && this.mid) raw *= this.mid.bossDamageMul(); if (this.mid) raw *= this.mid.outgoingMul(); /* 城内武库已占：我军伤害 +8% */
+    protected hitEnemy(enemy: Enemy, raw: number, now: number, source: 'melee' | 'arrow' | 'fire' = 'melee', ally = false, weaponHit = true, ...context:VariantHitContext) { if (enemy === this.boss && this.controller) { raw *= this.controller.incoming(ally); this.controller.hit(now); } if (enemy === this.boss && this.mid) raw *= this.mid.bossDamageMul(); if (this.mid) raw *= this.mid.outgoingMul(); /* 城内武库已占：我军伤害 +8% */
       // 守城 v2：主将近战往下打墙面 / 墙脚 ×0.6（箭矢 / 投射不打折）；打中走道南沿的普通兵 → 推下城摔死
       const v2Melee = !!this.assault && !!this.defV2 && !ally && source === 'melee';
       if (v2Melee && enemy.y > this.defV2!.g.W && !enemy.isSupplySlot) raw *= DEFENSE_V2.assault.hero.belowMelee;
       else if (this.assault && this.defV2 && !ally && source !== 'melee' && !enemy.isSupplySlot && enemy.y > this.defV2.g.W - DEFENSE_V2.layout.rim && onWalk(this.defV2.g, this.player)) raw *= DEFENSE_V2.height.down.damage; // 居高临下
-      const r = super.hitEnemy(enemy, raw, now, source, ally, weaponHit);
+      const r = super.hitEnemy(enemy, raw, now, source, ally, weaponHit, ...context);
       if (v2Melee && enemy.active && enemy.hp > 0) this.assault!.tryPushOff(enemy, this.player);
       return r; }
     protected bossHasDeathArt() { return !!this.controller; }

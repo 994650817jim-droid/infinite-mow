@@ -102,7 +102,7 @@ export class DianweiGuard {
     if (this.down || d <= 0) return;
     if (now < this.rageUntil) d *= D.rage.takenMul;
     const before = this.hp / D.hp;
-    this.hp -= d; this.stats.hurt += d; this.hurtFlashUntil = now + 90; this.img.setTintFill(0xffffff);
+    this.hp -= d; this.stats.hurt += d; this.hurtFlashUntil = now + 90; this.img.setTint(0xffb89d);
     const r = this.hp / D.hp;
     if (before >= D.barks.hp50 && r < D.barks.hp50) this.say('hp50');
     if (before >= D.barks.hp20 && r < D.barks.hp20 && r > 0) this.say('hp20');

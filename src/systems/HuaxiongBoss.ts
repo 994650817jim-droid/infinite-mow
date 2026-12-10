@@ -1,3 +1,4 @@
+import {fieldPaintFor} from '../ui/FieldPaint';
 import { playSurvivorBossFx } from './SurvivorBossFx';
 import { fixedBossDamage } from '../data/survivorBossBalance';
 import { meleeReach } from '../data/bossReach';
@@ -39,7 +40,8 @@ export class HuaxiongBoss {
   private strip(from:number,to:number,width:number,color:number,alpha:number):void {const c=Math.cos(this.angle),n=Math.sin(this.angle),w=width/2;
     // 低调预警（默认）：不画填色长条与描边，改为沿刀路的地裂纹（预警时随蓄力加深，落下 / 冲击波时到头）
     if(!TELEGRAPH_CLASSIC&&!this.state.endsWith('Warn')&&this.slamArt)return;// 斩下后（含二阶段冲击波）由裂地命中图表现，不再逐帧画
-    if(!TELEGRAPH_CLASSIC){const warn=this.state.endsWith('Warn'),p=warn?Math.min(1,Math.max(0,(this.now-this.started)/Math.max(1,this.until-this.started))):1;laneCracks(this.gfx,this.x+c*from,this.y+n*from,this.angle,to-from,width,p,!warn);return;}this.gfx.fillStyle(color,alpha).lineStyle(2,0xf3c778,.9).beginPath().moveTo(this.x+c*from-n*w,this.y+n*from+c*w).lineTo(this.x+c*to-n*w,this.y+n*to+c*w).lineTo(this.x+c*to+n*w,this.y+n*to-c*w).lineTo(this.x+c*from+n*w,this.y+n*from-c*w).closePath().fillPath().strokePath();}
+    const warn=this.state.endsWith('Warn'),p=warn?Math.min(1,Math.max(0,(this.now-this.started)/Math.max(1,this.until-this.started))):1;
+    laneCracks(this.gfx,this.x+c*from,this.y+n*from,this.angle,to-from,width,p,!warn);}
   private lineHit(from:number,to:number,width:number,damage:number,now:number,seen:Set<string>):void {damage=fixedBossDamage(this.h.boss.def,damage);const c=Math.cos(this.angle),n=Math.sin(this.angle);const inside=(x:number,y:number,r:number)=>{const dx=x-this.x,dy=y-this.y,a=dx*c+dy*n;return a>=from-r&&a<=to+r&&Math.abs(-dx*n+dy*c)<=width/2+r;};const p=this.h.player;if(!seen.has('p')&&inside(p.x,p.y,p.radius)){seen.add('p');p.takeDamage(damage,now);}for(const a of this.h.army.units){const k=a.id+':'+a.lifeId;if(a.active&&!seen.has(k)&&inside(a.x,a.y,a.radius)){seen.add(k);this.h.army.hurtByBoss(a,damage,now);}}}
   update(dt:number,now:number):void{
     const b=this.h.boss,p=this.h.player;if(!b.active||this.state==='dead')return;this.now=now;this.gfx.clear();this.slash.setVisible(false);
@@ -74,16 +76,17 @@ export class HuaxiongBoss {
     }else if(this.state==='slam'){
       this.pose('huaxiong_attack',this.lockedDir()*4+2);const age=now-this.started;
       this.strip(0,220,44,0x4f3024,.65);
-      if(age<360&&!this.slamArt)for(let i=0;i<8;i++){const t=24+i*25,spread=(i%2?1:-1)*(6+age*.035),px=this.x+Math.cos(this.angle)*t-Math.sin(this.angle)*spread,py=this.y+Math.sin(this.angle)*t+Math.cos(this.angle)*spread;this.gfx.fillStyle(0xb59a74,(1-age/360)*.45).fillCircle(px,py,5+age*.014).fillStyle(0x765b40,1-age/360).fillRect(px-2,py-2-Math.sin(age/360*Math.PI)*12,4,4);}
-      if(!this.slamArt)for(let i=1;i<=7;i++){const t=i*29;this.gfx.lineStyle(2,0xd1aa76,.8).lineBetween(this.x+Math.cos(this.angle)*t,this.y+Math.sin(this.angle)*t,this.x+Math.cos(this.angle)*t-Math.sin(this.angle)*(i%2?11:-11),this.y+Math.sin(this.angle)*t+Math.cos(this.angle)*(i%2?11:-11));}
+      if(age<360&&!this.slamArt)for(let i=0;i<6;i++){
+        const d=24+i*33;
+        fieldPaintFor(this.gfx).stamp('chips',this.x+Math.cos(this.angle)*d,this.y+Math.sin(this.angle)*d,19,13,this.angle,1-age/360);
+      }
       if(!this.applied){this.applied=true;this.lineHit(0,220,44,18,now,new Set());}
       if(this.phase2&&age>=200){const front=Math.min(180,(age-200)*.36),back=Math.max(0,front-Math.max(12,dt*360));this.strip(back,front+12,70,0xc59a67,.7);this.lineHit(back,front+12,70,12,now,this.waveVictims);}
       if(now>=this.until){this.nextSlam=now+8000;this.enter('recover',now,450);}
     }else if(this.state==='sweepWarn'){
 
       this.pose('huaxiong_attack',dir*4+Math.min(1,Math.floor((now-this.started)/300)));
-      if(TELEGRAPH_CLASSIC)this.gfx.lineStyle(2,0xf4c47a,.9).fillStyle(0xa64729,.18).slice(this.x,this.y,SWEEP_R,this.angle-Math.PI/3,this.angle+Math.PI/3).fillPath().strokePath();
-      else{groundCracks(this.gfx,this.x,this.y,SWEEP_R,(now-this.started)/Math.max(1,this.until-this.started),this.angle,Math.PI*2/3);windupFlash(b,now);}
+      {groundCracks(this.gfx,this.x,this.y,SWEEP_R,(now-this.started)/Math.max(1,this.until-this.started),this.angle,Math.PI*2/3);windupFlash(b,now);}
       if(now>=this.until){this.enter('sweep',now,300);this.metrics.sweeps++;this.h.sfx();}
     }else if(this.state==='sweep'){
       this.pose('huaxiong_attack',dir*4+2);this.slash.setPosition(this.x,this.y).setRotation(this.angle).setDisplaySize(SWEEP_R*2,SWEEP_R*2).setFrame(Math.min(7,Math.floor((now-this.started)/38))).setVisible(true);
@@ -91,18 +94,17 @@ export class HuaxiongBoss {
       if(now>=this.until){this.nextSweep=now+(this.phase2?1600:2200);this.enter('recover',now,500);}
     }else if(this.state==='chargeWarn'){
       this.pose('huaxiong_attack',dir*4+1);const nx=Math.cos(this.angle),ny=Math.sin(this.angle);
-      if(TELEGRAPH_CLASSIC){this.gfx.lineStyle(2,0xf4c47a,.95);for(const side of [-1,1])this.gfx.lineBetween(this.x-ny*side*30,this.y+nx*side*30,this.x+nx*340-ny*side*30,this.y+ny*340+nx*side*30);}
-      else{laneCracks(this.gfx,this.x,this.y,this.angle,340,60,(now-this.started)/Math.max(1,this.until-this.started));windupFlash(b,now);}
+      {laneCracks(this.gfx,this.x,this.y,this.angle,340,60,(now-this.started)/Math.max(1,this.until-this.started));windupFlash(b,now);}
       if(now>=this.until){this.travelled=0;this.chargeVictims.clear();this.enter('charge',now,900);this.metrics.charges++;playThemeFx(this.h.scene,'blood',{kind:'lane',x:this.x,y:this.y,angle:this.angle,len:340,width:60},{ms:800,alpha:.8});}
     }else if(this.state==='charge'){
       const step=Math.min(340-this.travelled,(this.phase2?460:390)*dt),ox=b.x,oy=b.y;b.sprite.x+=Math.cos(this.angle)*step;b.sprite.y+=Math.sin(this.angle)*step;this.travelled+=step;
       const horizontal=Math.abs(Math.cos(this.angle))>.6;if(horizontal){this.pose('huaxiong_actions',1+Math.floor(now/90)%2);b.sprite.setFlipX(Math.cos(this.angle)<0);}else this.pose('huaxiong_walk',dir*4+Math.floor(now/75)%4);
       const line=new Phaser.Geom.Line(ox,oy,b.x,b.y);if(!this.applied&&Phaser.Geom.Intersects.LineToCircle(line,new Phaser.Geom.Circle(p.x,p.y,p.radius+30))){p.takeDamage(fixedBossDamage(b.def,18),now);this.applied=true;}
       for(const u of this.h.army.units){const key=u.id+':'+u.lifeId;if(u.active&&!this.chargeVictims.has(key)&&Phaser.Geom.Intersects.LineToCircle(line,new Phaser.Geom.Circle(u.x,u.y,u.radius+30))){this.chargeVictims.add(key);this.h.army.hurtByBoss(u,fixedBossDamage(b.def,18),now);}}
-      this.gfx.lineStyle(2,0xb3814e,.35).lineBetween(b.x-Math.cos(this.angle)*60,b.y-Math.sin(this.angle)*60,b.x,b.y);
+      fieldPaintFor(this.gfx).stamp('furrow',b.x-Math.cos(this.angle)*30,b.y-Math.sin(this.angle)*30,60,16,this.angle,.7);
       if(this.travelled>=340||now>=this.until){b.sprite.setFlipX(false);this.nextCharge=now+6500;this.enter('recover',now,650);}
     }else if(this.state==='recover'){b.sprite.setFlipX(false);this.pose('huaxiong_attack',dir*4+3);if(now>=this.until)this.enter('approach',now,0);}
-    else if(this.state==='enrage'){this.pose('huaxiong_actions',6+Math.floor((now-this.started)/150)%2);if(TELEGRAPH_CLASSIC)this.gfx.lineStyle(2,0xb66035,.65).strokeCircle(b.x,b.y,45+8*Math.sin(now/100));else windupFlash(b,now);if(now>=this.until)this.enter('approach',now,0);}
+    else if(this.state==='enrage'){this.pose('huaxiong_actions',6+Math.floor((now-this.started)/150)%2);if(TELEGRAPH_CLASSIC)fieldPaintFor(this.gfx).stamp('ring',b.x,b.y,90,90,0,.65);else windupFlash(b,now);if(now>=this.until)this.enter('approach',now,0);}
   }
   defeat():void{this.state='dead';this.gfx.clear();this.slash.setVisible(false);this.corpse=this.h.scene.add.image(this.h.boss.x,this.h.boss.y,'huaxiong_actions',8).setDisplaySize(140,140).setOrigin(.5,114/128).setDepth(38);}
   updateDeath(delta:number):void{if(this.corpse){this.deathAge+=delta;this.corpse.setFrame(8+Math.min(3,Math.floor(this.deathAge/180)));}}

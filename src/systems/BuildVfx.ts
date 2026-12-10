@@ -63,6 +63,13 @@ export class BuildVfx{
   slot.image.setFrame(row*6).setPosition(x,y).setRotation(angle).setDisplaySize(size,size).setAlpha(0).setDepth(['control','fire_gate','pure_control'].includes(style)?19:near&&pl?actorDepth(pl.y)-.3:41).setVisible(true);this.emitted++;
  }
  update(now:number):void{for(const s of this.slots){if(now>=s.end){s.image.setVisible(false);continue;}const t=Math.max(0,(now-s.start)/(s.end-s.start));s.image.setFrame(s.row*6+vfxFrame(t)).setAlpha(s.alpha*(VFX_TUNE.fadeIn?Math.min(1,t/VFX_TUNE.fadeIn):1)*(t<.7?1:(1-t)/.3));}}
+ combo(a:string,b:string,id:string,x:number,y:number,now:number):void{
+  const key='combo:'+id;
+  if(now<(this.gate.get(key)??0))return;
+  this.gate.set(key,now+2000);
+  this.emit(COMBO_STYLE[a],x-44,y-16,now,112,0,700,true);
+  this.emit(COMBO_STYLE[b],x+44,y-16,now,112,0,700,true);
+ }
  clear():void{for(const s of this.slots){s.end=0;s.image.setVisible(false);}this.gate.clear();}
 }
 
@@ -72,8 +79,6 @@ export class BuildVfx{
  * 用手绘图集里两个流派各自的样式并排叠成一对（15 种组合各不相同，读得出是哪两派）：每个合击每 2 秒最多一次，比单战法特效略大，核心样式（不被密度丢弃）。
  */
 export const COMBO_STYLE: Readonly<Record<string, string>> = { fire: 'pure_flame', stratagem: 'pull', archery: 'pure_critical', cavalry: 'pure_skirmish', warrior: 'pure_combo', formation: 'pure_command' };
-const comboAt = new Map<string, number>();
 export function comboFx(scene: Phaser.Scene, a: string, b: string, id: string, x: number, y: number, now: number): void {
-  if (now < (comboAt.get(id) ?? 0)) return; comboAt.set(id, now + 2000);
-  const v = buildVfx(scene); v.emit(COMBO_STYLE[a], x - 44, y - 16, now, 112, 0, 700, true); v.emit(COMBO_STYLE[b], x + 44, y - 16, now, 112, 0, 700, true); // 尺寸 / 时长在 emit 里统一放大放慢（112 → 约 157、700 → 约 1190ms）
+  buildVfx(scene).combo(a,b,id,x,y,now);
 }

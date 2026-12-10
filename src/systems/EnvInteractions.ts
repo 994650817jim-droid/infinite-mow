@@ -1,3 +1,4 @@
+import { FIELD_PAINT } from '../ui/FieldPaint';
 import Phaser from 'phaser';
 import { DEPTH, actorDepth } from '../config';
 import type { Enemy } from '../entities/Enemy';
@@ -21,6 +22,7 @@ export interface EnvHost {
   allies: () => readonly Ally[];
   hitEnemy: (e: Enemy, damage: number) => void;
   hurtAlly: (a: Ally, damage: number) => void;
+  hurtFieldGear?:(x:number,y:number,r:number,damage:number)=>void;
   spawnEnemy: (x: number, y: number) => Enemy | null;
   spawnGem: (x: number, y: number, value: number) => void;
   spawnChest?: (x: number, y: number) => void;
@@ -50,7 +52,8 @@ export class EnvInteractions {
   constructor(private readonly h: EnvHost, readonly cfg: EnvConfig) {
     this.hasArt = h.scene.textures.exists('env_props');
     h.supplies.onEnvBroken = (enemy, env) => this.onBroken(enemy, env);
-    for (let i = 0; i < ENV_BARREL.maxFires; i++) this.fires.push({ x: 0, y: 0, until: 0, nextTick: 0, active: false, img: h.scene.add.image(0, 0, h.scene.textures.exists('fx_ground_fire') ? 'fx_ground_fire' : '__WHITE').setOrigin(.5, .82).setDepth(DEPTH.ground + 2.2).setVisible(false).setName('env-fire') });
+    const fireSheet = h.scene.textures.exists('fx_ground_fire');
+    for (let i = 0; i < ENV_BARREL.maxFires; i++) this.fires.push({ x: 0, y: 0, until: 0, nextTick: 0, active: false, img: h.scene.add.image(0, 0, fireSheet ? 'fx_ground_fire' : FIELD_PAINT, fireSheet ? 0 : 'fire').setOrigin(.5, .82).setDepth(DEPTH.ground + 2.2).setVisible(false).setName('env-fire') });
   }
 
   private hash(x: number, y: number, salt: number): number { let v = Math.imul(x + salt, 73856093) ^ Math.imul(y - salt, 19349663) ^ 0x2f6e1b; v = Math.imul(v ^ (v >>> 16), 0x45d9f3b); return (v ^ (v >>> 16)) >>> 0; }
@@ -125,6 +128,7 @@ export class EnvInteractions {
       if (!e.active || e.isSupplySlot || Math.hypot(e.x - f.x, e.y - f.y) > R + e.radius) continue;
       this.h.hitEnemy(e, ENV_BARREL.damage * (e.kind === 'boss' ? ENV_BARREL.bossMul : 1));
     }
+    this.h.hurtFieldGear?.(f.x,f.y,R,ENV_BARREL.damage*ENV_BARREL.allyMul);
     const p = this.h.player; if (p.alive && Math.hypot(p.x - f.x, p.y - f.y) <= R + p.radius) p.takeDamage(Math.max(4, p.maxHp * ENV_BARREL.playerRatio), now);
     for (const a of this.h.allies()) if (a.active && Math.hypot(a.x - f.x, a.y - f.y) <= R + a.radius) this.h.hurtAlly(a, ENV_BARREL.damage * ENV_BARREL.allyMul);
     // 连锁：波及范围内的其他火油桶很快跟着炸
@@ -179,9 +183,11 @@ export class EnvInteractions {
     for (const fire of this.fires) {
       if (!fire.active) continue;
       if (now >= fire.until) { fire.active = false; fire.img.setVisible(false); continue; }
-      fire.img.setFrame(Math.floor(now / 90) % 6).setAlpha(Math.min(1, (fire.until - now) / 400));
+      if (fire.img.texture.key === 'fx_ground_fire') fire.img.setFrame(Math.floor(now / 90) % 6);
+      fire.img.setAlpha(Math.min(1, (fire.until - now) / 400));
       if (now < fire.nextTick) continue; fire.nextTick = now + ENV_BARREL.fireTickMs;
       for (const e of this.h.enemies()) if (e.active && !e.isSupplySlot && e.kind !== 'boss' && Math.hypot(e.x - fire.x, e.y - fire.y) <= ENV_BARREL.fireRadius + e.radius) this.h.hitEnemy(e, ENV_BARREL.fireDamage);
+      this.h.hurtFieldGear?.(fire.x,fire.y,ENV_BARREL.fireRadius,ENV_BARREL.fireDamage);
       const p = this.h.player; if (p.alive && Math.hypot(p.x - fire.x, p.y - fire.y) <= ENV_BARREL.fireRadius + p.radius) p.takeDamage(Math.max(2, p.maxHp * ENV_BARREL.firePlayerRatio), now);
       for (const a of this.h.allies()) if (a.active && Math.hypot(a.x - fire.x, a.y - fire.y) <= ENV_BARREL.fireRadius + a.radius) this.h.hurtAlly(a, Math.max(2, a.maxHp * ENV_BARREL.firePlayerRatio));
     }

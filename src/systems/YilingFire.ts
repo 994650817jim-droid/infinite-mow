@@ -1,3 +1,4 @@
+import { FIELD_PAINT } from '../ui/FieldPaint';
 import Phaser from 'phaser';
 import type { Enemy } from '../entities/Enemy';
 import type { Player } from '../entities/Player';
@@ -36,7 +37,7 @@ export class YilingFire {
   private ash = new Set<string>();
   private pending: Pending[] = [];
   private pool: Phaser.GameObjects.Image[] = [];
-  private hudArrow: Phaser.GameObjects.Text; private hudText: Phaser.GameObjects.Text;
+  private hudArrow: Phaser.GameObjects.Image; private hudText: Phaser.GameObjects.Text;
   private nextAt: number; private seq = 0;
   wind = WINDS[5].a;
   readonly metrics = { events: 0, ignited: 0, maxLit: 0, tentsBurnt: 0, playerTicks: 0, enemyTicks: 0 };
@@ -50,7 +51,7 @@ export class YilingFire {
     const s = h.scene; this.hasFx = s.textures.exists('fx_ground_fire');
     this.nextAt = now + FIRE.firstSec * 1000;
     // 风向提示（界面）：左侧战况栏下方，箭头指火烧过去的方向
-    this.hudArrow = s.add.text(52, 252, '➤', { fontFamily: FONT, fontSize: '34px', color: '#ffb35c', stroke: '#2a1208', strokeThickness: 5 }).setOrigin(.5).setScrollFactor(0).setDepth(DEPTH.hud).setName('yiling-wind-hud');
+    this.hudArrow = s.add.image(52, 252, FIELD_PAINT, 'arrowTrack').setDisplaySize(43, 17).setOrigin(.5).setScrollFactor(0).setDepth(DEPTH.hud).setName('yiling-wind-hud');
     this.hudText = s.add.text(80, 252, '', { fontFamily: FONT, fontSize: '15px', color: '#f6d9a4', stroke: '#1a0e08', strokeThickness: 4, resolution: 2 }).setOrigin(0, .5).setScrollFactor(0).setDepth(DEPTH.hud);
     this.setWind(this.wind, false);
   }
@@ -79,10 +80,9 @@ export class YilingFire {
   }
   private ignite(cx: number, cy: number, gen: number, now: number): boolean {
     const k = this.key(cx, cy); if (this.cells.has(k) || this.ash.has(k) || this.cells.size >= FIRE.maxCells) return false;
-    const img = this.pool.pop() ?? this.h.scene.add.image(0, 0, this.hasFx ? 'fx_ground_fire' : '__WHITE').setOrigin(.5, .78).setName('yiling-fire');
+    const img = this.pool.pop() ?? this.h.scene.add.image(0, 0, this.hasFx ? 'fx_ground_fire' : FIELD_PAINT, this.hasFx ? 0 : 'fire').setOrigin(.5, .78).setName('yiling-fire');
     const C = FIRE.cell, x = cx * C + C / 2, y = cy * C + C / 2;
     const sz = C * Phaser.Math.FloatBetween(1.4, 1.85); img.setPosition(x + Phaser.Math.Between(-20, 20), y + Phaser.Math.Between(-16, 16)).setDisplaySize(sz, sz).setDepth(DEPTH.ground + 2.3 + y / 100000).setVisible(true).setAlpha(1);
-    if (!this.hasFx) img.setTint(0xff7a2a).setAlpha(.6);
     this.cells.set(k, { cx, cy, gen, lit: now, until: now + FIRE.burnMs, nextSpread: now + FIRE.spreadMs, nextTick: now + 200, img });
     this.metrics.ignited++; this.metrics.maxLit = Math.max(this.metrics.maxLit, this.cells.size);
     return true;
@@ -107,7 +107,7 @@ export class YilingFire {
     const p = this.h.player, C = FIRE.cell;
     for (const [k, c] of [...this.cells]) {
       if (now >= c.until) { this.cells.delete(k); this.ash.add(k); if (c.img) { c.img.setVisible(false); this.pool.push(c.img); } continue; }
-      c.img?.setFrame(this.hasFx ? (((Math.floor((now - c.lit) / 90) + (c.cx * 7 + c.cy * 3)) % 6) + 6) % 6 : 0) /* 火格坐标可为负：取正余数（11-19 全面检查：负帧会画出整张图集） */.setAlpha(Math.min(1, (c.until - now) / 500, (now - c.lit) / 160 + .3));
+      c.img?.setFrame(this.hasFx ? (((Math.floor((now - c.lit) / 90) + (c.cx * 7 + c.cy * 3)) % 6) + 6) % 6 : 'fire') /* 火格坐标可为负：取正余数（11-19 全面检查：负帧会画出整张图集） */.setAlpha(Math.min(1, (c.until - now) / 500, (now - c.lit) / 160 + .3));
       // 顺风引燃
       if (now >= c.nextSpread && c.gen < FIRE.maxGen) {
         c.nextSpread = Infinity;

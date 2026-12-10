@@ -1,3 +1,4 @@
+import { FIELD_PAINT } from '../ui/FieldPaint';
 import Phaser from 'phaser';
 import type { CharacterId } from '../data/characters';
 import { DEPTH } from '../config';
@@ -117,13 +118,8 @@ export class WalkGait {
   /** 落脚扬尘：在脚后方生成一团淡土色烟，0.38 秒散开。 */
   puff(x: number, y: number, dirX: number): void {
     if (this.style.dust <= 0) return;
-    if (!this.scene.textures.exists('walk-dust')) {
-      const c = document.createElement('canvas'); c.width = c.height = 32; const g = c.getContext('2d')!;
-      const r = g.createRadialGradient(16, 16, 2, 16, 16, 15); r.addColorStop(0, 'rgba(214,190,146,.85)'); r.addColorStop(.6, 'rgba(190,164,120,.45)'); r.addColorStop(1, 'rgba(180,150,110,0)');
-      g.fillStyle = r; g.beginPath(); g.arc(16, 16, 16, 0, Math.PI * 2); g.fill(); this.scene.textures.addCanvas('walk-dust', c);
-    }
     let slot = this.dust.find(d => d.age >= DUST_MS);
-    if (!slot && this.dust.length < DUST_POOL) { slot = { img: this.scene.add.image(0, 0, 'walk-dust').setDepth(DEPTH.enemy - .85), age: DUST_MS, vx: 0 }; this.dust.push(slot); }
+    if (!slot && this.dust.length < DUST_POOL) { slot = { img: this.scene.add.image(0, 0, FIELD_PAINT, 'furrow').setTint(0xd9bd8f).setDepth(DEPTH.enemy - .85), age: DUST_MS, vx: 0 }; this.dust.push(slot); }
     if (!slot) return;
     slot.age = 0; slot.vx = -dirX * 14 + (Math.random() - .5) * 10;
     slot.img.setPosition(x - dirX * 8 + (Math.random() - .5) * 6, y).setVisible(true).setData('a0', .5 * this.style.dust);

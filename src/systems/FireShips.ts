@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import type {Enemy} from '../entities/Enemy';
-import { TELEGRAPH_CLASSIC } from '../ui/Telegraph';
+import { FIELD_PAINT, fieldPaintFor } from '../ui/FieldPaint';
 
 /**
  * 赤壁鏖兵 · 东风火船：每隔一段战斗时间，东南风起，一列火船自画面一侧顺风冲过主将附近的一条横向航道。
@@ -32,19 +32,19 @@ export class FireShips {
     this.interval = opts.interval ?? FIRE_SHIP.interval;
     this.gfx = h.scene.add.graphics().setDepth(23);
     this.next = now + (opts.first ?? FIRE_SHIP.first);
-    if (!h.scene.textures.exists('fireship_spark')) { const g = h.scene.make.graphics({x: 0, y: 0}, false); g.fillStyle(0xffd27a, 1).fillCircle(4, 4, 4); g.generateTexture('fireship_spark', 8, 8); g.destroy(); }
-    this.sparks = h.scene.add.particles(0, 0, 'fireship_spark', {lifespan: 650, speedY: {min: -90, max: -30}, speedX: {min: -40, max: 40}, scale: {start: 1.1, end: 0}, alpha: {start: .95, end: 0}, tint: [0xffe08a, 0xff9a3c, 0xe04a1c], blendMode: 'ADD', emitting: false, maxAliveParticles: 90}).setDepth(24);
+    this.sparks = h.scene.add.particles(0, 0, 'spark', {lifespan: 650, speedY: {min: -90, max: -30}, speedX: {min: -40, max: 40}, scale: {start: .82, end: 0}, alpha: {start: .95, end: 0}, tint: [0xffe08a, 0xff9a3c, 0xe04a1c], blendMode: 'ADD', emitting: false, maxAliveParticles: 90}).setDepth(24);
   }
   private flames: Phaser.GameObjects.Image[] = [];
   /** 火带上铺一排手绘火苗（池化，最多 28 个）：前沿最亮、身后渐熄；返回是否用了手绘图。 */
   private drawFlames(x0: number, x1: number, top: number, now: number, sweep: number, dir: number): boolean {
-    const sc = this.h.scene; if (!sc.textures.exists('fx_ground_fire')) return false;
+    const sc = this.h.scene, animated=sc.textures.exists('fx_ground_fire');
     const step = 64, n = Math.min(28, Math.max(1, Math.ceil((x1 - x0) / step))), size = FIRE_SHIP.laneH * 1.25;
     for (let i = 0; i < n; i++) {
-      let im = this.flames[i]; if (!im) { im = sc.add.image(0, 0, 'fx_ground_fire', 0).setOrigin(.5, .7).setDepth(24); this.flames.push(im); }
+      let im = this.flames[i]; if (!im) { im = sc.add.image(0, 0, animated?'fx_ground_fire':FIELD_PAINT, animated?0:'fire').setOrigin(.5, .7).setDepth(24); this.flames.push(im); }
       const t = n > 1 ? i / (n - 1) : 1, fromFront = dir > 0 ? t : 1 - t; // 0 = 尾 1 = 前沿
       const x = x0 + (x1 - x0) * (n > 1 ? i / (n - 1) : .5), fade = Math.min(1, .25 + fromFront * .9) * (sweep > 1 ? Math.max(0, 1 - (sweep - 1) / .4) : 1);
-      im.setVisible(true).setPosition(x, top + FIRE_SHIP.laneH * .72).setDisplaySize(size, size).setAlpha(.9 * fade).setFrame((Math.floor(now / 90) + i * 2) % 6);
+      im.setTexture(animated ? 'fx_ground_fire' : FIELD_PAINT, animated ? (Math.floor(now / 90) + i * 2) % 6 : 'fire');
+      im.setVisible(true).setPosition(x, top + FIRE_SHIP.laneH * .72).setDisplaySize(size, size).setAlpha(.9 * fade);
     }
     for (let i = n; i < this.flames.length; i++) this.flames[i].setVisible(false);
     return true;
@@ -64,12 +64,11 @@ export class FireShips {
     const L = this.lane; if (!L) return;
     const cam = this.h.scene.cameras.main, left = cam.worldView.x - 80, right = cam.worldView.right + 80, top = L.y - FIRE_SHIP.laneH / 2, age = now - L.start;
     if (age < FIRE_SHIP.warnMs) {
-      // 预警：航道底色闪烁 + 顺风箭头
-      const k = age / FIRE_SHIP.warnMs, a = .12 + .1 * Math.abs(Math.sin(age / 120));
-      // 低调预警（默认）：不画整条填色航道与边框，只留淡淡的顺风箭头（?telegraph=1 恢复旧样式）
-      if (TELEGRAPH_CLASSIC) { g.fillStyle(0xe0742c, a).fillRect(left, top, right - left, FIRE_SHIP.laneH);
-      g.lineStyle(2, 0xffc46a, .85).strokeRect(left, top, right - left, FIRE_SHIP.laneH); }
-      for (let x = left + ((age / 6) % 90) * L.dir + (L.dir < 0 ? 90 : 0); x < right; x += 90) { const cx = x, cy = L.y, d = L.dir * 16; g.lineStyle(TELEGRAPH_CLASSIC ? 3 : 2, 0xfff0c8, TELEGRAPH_CLASSIC ? .5 + k * .4 : .18 + k * .3).lineBetween(cx - d, cy - 12, cx + d, cy).lineBetween(cx + d, cy, cx - d, cy + 12); }
+      const paint=fieldPaintFor(g),alpha=.4+.5*age/FIRE_SHIP.warnMs;
+      const angle=L.dir>0?0:Math.PI;
+      for(let x=left+((L.dir*age/10)%96);x<right;x+=96){
+        for(const edge of [-1,1])paint.stamp('furrow',x,L.y+edge*(FIRE_SHIP.laneH/2-6),44,12,angle,alpha);
+      }
       return;
     }
     const sweep = (age - FIRE_SHIP.warnMs) / FIRE_SHIP.sweepMs;
@@ -77,11 +76,7 @@ export class FireShips {
     // 火墙前沿从上风处推到下风处，身后留一段渐熄的火带
     const span = right - left, front = L.dir > 0 ? left + span * Math.min(1, sweep) : right - span * Math.min(1, sweep), tail = 260;
     const x0 = L.dir > 0 ? Math.max(left, front - tail) : front, x1 = L.dir > 0 ? front : Math.min(right, front + tail);
-    // 手绘地火（fx_ground_fire）沿火带铺成火墙；缺图才退回原来的色块（2026-11-20 特效收尾：火墙不再是纯色矩形）
-    if (!this.drawFlames(x0, x1, top, now, sweep, L.dir)) {
-      g.fillStyle(0xff7a2a, .32).fillRect(x0, top, x1 - x0, FIRE_SHIP.laneH);
-      g.fillStyle(0xffd27a, .5).fillRect(L.dir > 0 ? front - 26 : front, top + 6, 26, FIRE_SHIP.laneH - 12);
-    }
+    this.drawFlames(x0,x1,top,now,sweep,L.dir);
     if (sweep <= 1) for (let i = 0; i < 4; i++) this.sparks?.emitParticleAt(front + Phaser.Math.Between(-14, 14), top + Math.random() * FIRE_SHIP.laneH, 1);
     // 伤害：每艘火船对每名敌人只烧一次
     const boss = this.h.boss();

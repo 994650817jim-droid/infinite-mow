@@ -1,9 +1,10 @@
+import type {VariantHitContext} from '../systems/SchoolVariantCombat';
 import type { GameScene } from './GameScene';
 import { thirdGameSceneClass, type ArcSceneConfig } from './ThirdGameScene';
 import type { Enemy } from '../entities/Enemy';
 import { GAME_HEIGHT, GAME_WIDTH, IS_DESKTOP } from '../config';
 import { DINGJUN_HUANGZHONG_MUL, HANZHONG_STAGES, HANZHONG_TROOP_SHEETS, HILL_ART } from '../data/hanzhongChapter';
-import { artStyle, loadV2TroopSheets } from '../systems/ArtStyle';
+import { loadV2TroopSheets } from '../systems/ArtStyle';
 import { HanzhongHills } from '../systems/HanzhongHills';
 import { followersFor } from '../systems/RosterStore';
 import { storyScroll } from '../ui/StoryScroll';
@@ -28,8 +29,7 @@ export function hanzhongGameSceneClass(Base: typeof GameScene, cfg: ArcSceneConf
     preload(): void {
       super.preload();
       loadV2TroopSheets(this, [...HANZHONG_TROOP_SHEETS.qingzhou, ...HANZHONG_TROOP_SHEETS.crossbow]);
-      // 山头地块：v2 手绘图（v1 沿用程序画的土丘）
-      if (artStyle() === 'v2') for (const h of HILL_ART) if (!this.textures.exists(h.key)) this.load.image(h.key, h.url);
+      for (const h of HILL_ART) if (!this.textures.exists(h.key)) this.load.image(h.key, h.url);
     }
     create(): void {
       this.jileiShown = false; super.create();
@@ -68,11 +68,11 @@ export function hanzhongGameSceneClass(Base: typeof GameScene, cfg: ArcSceneConf
       return true;
     }
     /** 黄忠在队：夏侯渊受伤 ×1.5（双首领关按首领 id 认人）。 */
-    protected hitEnemy(enemy: Enemy, raw: number, now: number, source: 'melee' | 'arrow' | 'fire' = 'melee', ally = false, weaponHit = true): boolean {
+    protected hitEnemy(enemy: Enemy, raw: number, now: number, source: 'melee' | 'arrow' | 'fire' = 'melee', ally = false, weaponHit=true,...context:VariantHitContext): boolean {
       const s = this as unknown as { boss: Enemy | null; dual: { entryOf(e: Enemy): { id: string } | undefined } | null };
       const xhy = s.dual ? s.dual.entryOf(enemy)?.id === 'xiahouyuan' : enemy === s.boss;
       if (this.arcStage === 2 && xhy && this.huangzhongInTeam) raw *= DINGJUN_HUANGZHONG_MUL;
-      return super.hitEnemy(enemy, raw, now, source, ally, weaponHit);
+      return super.hitEnemy(enemy, raw, now, source, ally, weaponHit,...context);
     }
     /** 曹操宝箱捡完 → 章末剧情 → 结算。 */
     protected spawnBossChest(x: number, y: number, done: () => void): void { super.spawnBossChest(x, y, this.arcStage === 3 ? () => this.endChapter(done) : done); }

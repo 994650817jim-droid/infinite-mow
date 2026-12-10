@@ -1,3 +1,4 @@
+import type { FieldOwner } from '../rules/fieldBudget';
 import {EMBER,ignites,renewBurn} from '../rules/burning';
 import type {Enemy} from '../entities/Enemy';
 import type {BuildState,TacticId} from '../data/builds';
@@ -34,12 +35,22 @@ export class BuildCombat {
  onShock?:(x:number,y:number,r:number)=>void;
  /** 手绘特效钩子（GameScene 接 BuildVfx）：style = 图集里的额外样式 ember / stun_burst / sunder_hit / heavy。 */
  onFx?:(style:string,x:number,y:number,size:number)=>void;
- onNapalm?:(x:number,y:number,r:number,tickDamage:number,level:number)=>void;
+ onNapalm?:(x:number,y:number,r:number,tickDamage:number,level:number,owner?:FieldOwner)=>void;
  /** 星图「余烬」（RunGrowth.dotBonus，GameScene 接）：灼烧 / 地火每跳伤害倍率与多烧的毫秒数；不接 = 没有加成。 */
  dot?:()=>{mul:number;extraMs:number};
  /** 火油罐出手（只管画面）：起点 / 落点 / 飞行毫秒；落地起火仍走 onNapalm。 */
  onNapalmThrow?:(sx:number,sy:number,x:number,y:number,ms:number)=>void;
- private napalmFlying:Array<{at:number;x:number;y:number;dmg:number;burn:number;lv:number}>=[];
+ private napalmFlying:Array<{at:number;x:number;y:number;dmg:number;burn:number;lv:number;owner?:FieldOwner}>=[];
+ fireReady():boolean{return this.lv('napalm')>0&&this.clock>=this.napalmAt;}
+ bulwark(at:{x:number;y:number}):boolean{
+  const lv=this.lv('napalm');if(!lv||!this.fireReady())return false;
+  const mul=(this.tier('fire')>=2?1+T.fire.fireDmg:1)*(this.clock<this.burnBoost.until?this.burnBoost.mul:1);
+  this.napalmAt=this.clock+[9000,8000,7000][lv-1];this.stats.napalm++;
+  if(!this.onNapalm)return false;
+  this.onNapalm(at.x,at.y,43,this.rawBase()*.10*mul*(this.dot?.().mul??1),lv,'fire_bulwark');
+  return true;
+ }
+ discardNapalm(owner:FieldOwner){this.napalmFlying=this.napalmFlying.filter(p=>p.owner!==owner);}
  onGust?:(x:number,y:number,angle:number,len:number)=>void;
  /** 合击「烈马」：脚下一小团火（GameScene 用 MartialFields 画火、扣血）。 */
  onFirePatch?:(x:number,y:number,r:number,tickDamage:number,ms:number)=>void;
@@ -61,8 +72,9 @@ export class BuildCombat {
  /** 记一次合击触发（统计 + 首次横幅）。 */
  noteCombo(id:ComboId):void{this.comboStats[id]=(this.comboStats[id]??0)+1;this.onCombo?.(id);}
  /** 冲势满了没有（骑突）。 */
- charged():boolean{return this.distances.charge>=T.chargeFull;}
- chargeRatio():number{return Math.min(1,this.distances.charge/T.chargeFull);}
+ variantCharge?:()=>number;
+ charged():boolean{return this.chargeRatio()>=1;}
+ chargeRatio():number{if(this.state.variantReplaces('stored_edge'))return this.variantCharge?.()??0;return Math.min(1,this.distances.charge/T.chargeFull);}
  isMoving():boolean{return this.moving;}
  /** 觉醒伤害的基数：最近一次武器原始命中。 */
  rawBase():number{return Math.max(8,this.lastRaw);}
@@ -80,7 +92,7 @@ export class BuildCombat {
  movement(d:number):void{
   this.moving=d>.5;const gain=d*(this.tier('cavalry')>=2?T.cavalry.chargeGain:1);
   this.distances.windstep=Math.min(120,this.distances.windstep+gain);this.distances.flank=Math.min(200,this.distances.flank+gain);this.distances.horse=Math.min(150,this.distances.horse+gain);
-  this.distances.charge=Math.min(T.chargeFull,this.distances.charge+gain);
+  this.distances.charge=this.state.variantReplaces('stored_edge')?0:Math.min(T.chargeFull,this.distances.charge+gain);
  }
  /** 暴击率加成；带上敌人时再算合击「伏弩」（打被控制的）与「骑射」（移动中）。 */
  criticalBonus(e?:Enemy,now=this.clock):number{const n=this.lv('eagle'),m=this.lv('swift');let c=(this.tier('archery')>=2?T.archery.crit:0)+(n?[.05,.08,.12][n-1]:0)+(m&&this.moving?[.03,.05,.07][m-1]:0);
@@ -88,7 +100,7 @@ export class BuildCombat {
  /** 弓弩 2 势「神射」：暴击伤害额外倍率（GameScene 暴击时乘上）。 */
  critDamageBonus():number{return this.tier('archery')>=2?T.archery.critDmg:0;}
  /** 连击层：每层加成与上限（连环 / 猛将 2 势；合击「破甲连击」打破甲的敌人上限再 +3）。 */
- private stack(m?:Mark,now=this.clock):{per:number;cap:number}{const c=this.lv('chain'),w=this.tier('warrior')>=2;const pierce=m&&m.vulnerable>now&&this.combo('pierce_combo')?CV.pierceComboCap:0;return{per:Math.max(c?[.02,.03,.04][c-1]:0,w?T.warrior.stackPct:0),cap:(w?T.warrior.stackCap:5)+pierce};}
+ private stack(m?:Mark,now=this.clock):{per:number;cap:number}{if(this.state.variantReplaces('chain'))return {per:0,cap:0};const c=this.lv('chain'),w=this.tier('warrior')>=2;const pierce=m&&m.vulnerable>now&&this.combo('pierce_combo')?CV.pierceComboCap:0;return{per:Math.max(c?[.02,.03,.04][c-1]:0,w?T.warrior.stackPct:0),cap:(w?T.warrior.stackCap:5)+pierce};}
  /** 这一击会不会打出冲势（damage 在 onHit 之前算）。 */
  private releases(now:number):boolean{return this.charged()&&(this.lv('stored_edge')>0||this.tier('cavalry')>=4||(this.has('stored_jade')&&now>=this.jadeAt));}
  damage(e:Enemy,raw:number,crit:boolean,now:number):number{
@@ -101,8 +113,8 @@ export class BuildCombat {
   if(burning&&this.combo('fire_arrow'))bonus+=CV.fireArrowBonus;
   if(crit&&(e.kind==='elite'||e.kind==='boss'))bonus+=[0,.1,.15,.2][this.lv('reap')];
   if(this.lv('windstep')&&this.distances.windstep>=120){bonus+=[0,.1,.15,.2][this.lv('windstep')];this.distances.windstep=0;this.onWindstep?.(e);}
-  if(this.charged()&&this.lv('stored_edge'))bonus+=[0,.3,.45,.6][this.lv('stored_edge')];
-  if((e.kind==='elite'||e.kind==='boss')&&this.combo('take_general')&&this.releases(now)){bonus+=CV.takeGeneral;this.noteCombo('take_general');}
+  if(!this.state.variantReplaces('stored_edge')&&this.charged()&&this.lv('stored_edge'))bonus+=[0,.3,.45,.6][this.lv('stored_edge')];
+  if((e.kind==='elite'||e.kind==='boss')&&this.combo('take_general')&&this.releases(now)&&!this.state.variantReplaces('stored_edge')){bonus+=CV.takeGeneral;this.noteCombo('take_general');}
   if(this.tier('stratagem')>=2&&this.controlled?.(e,now))bonus+=T.stratagem.controlledTaken;
   return raw*(1+Math.min(1.5,bonus));
  }
@@ -126,6 +138,15 @@ export class BuildCombat {
   if(!hot||!this.combo('fire_burst'))return;this.noteCombo('fire_burst');this.onShock?.(t.x,t.y,CV.burstR*.8);
   if(t.active){this.fx(t,true);this.deal(t,raw*CV.burstRatio,true);}for(const o of this.targets(t,CV.burstR,t).slice(0,CV.burstTargets)){this.fx(o,true);this.burn(o,raw*.1,now,true);}
  }
+ releaseCharge(e:Enemy,raw:number,now:number,original=false):void{
+   const edge=original&&this.lv('stored_edge'),ring=this.tier('cavalry')>=4,jade=this.has('stored_jade')&&now>=this.jadeAt;
+   if(!original||edge||ring||jade){this.distances.charge=0;this.stats.charge++;
+    if(edge)this.knock(e,this.position(),40,now);
+    if(ring){const C=T.cavalry;this.onShock?.(e.x,e.y,C.ringR);for(const t of this.targets(e,C.ringR,e).slice(0,C.targets)){this.fx(t,false);this.deal(t,raw*C.splash,false);this.knock(t,e,C.push,now);}}
+    if(jade){this.jadeAt=now+4000;const jr=.15*this.state.power('stored_jade');for(const t of this.targets(e,75,e).slice(0,3)){this.fx(t,false);this.deal(t,raw*jr,false);}this.pendingEcho={x:e.x,y:e.y,at:now+250,damage:raw*jr};this.onFx?.('charge',e.x,e.y,96);}
+    this.onCharge?.(e,now);
+   }
+ }
  onHit(e:Enemy,raw:number,crit:boolean,now:number):void{
   this.lastRaw=raw;this.hits++;
   const old=this.marks.get(e),same=old?.spawn===e.spawnId,keep=same&&now-old.last<1500;
@@ -133,21 +154,13 @@ export class BuildCombat {
   const chaos=this.combo('chaos_strike')&&!!this.controlled?.(e,now),step=chaos?CV.chaosStacks:1;if(chaos&&this.lv('chain')+this.tier('warrior')>0)this.noteCombo('chaos_strike');
   const base={spawn:e.spawnId,chain:0,last:now,vulnerable:same?old.vulnerable:0,vulnAmt:same?old.vulnAmt:0};base.chain=Math.min(this.stack(base,now).cap,(keep?old.chain:0)+step);this.marks.set(e,base);if(base.vulnerable>now&&base.chain>this.stack(undefined,now).cap&&this.combo('pierce_combo'))this.noteCombo('pierce_combo');
   // 冲势：蓄势冲锋 / 骑突 4 势冲阵 / 沉锋玉
-  if(this.charged()){
-   const edge=this.lv('stored_edge'),ring=this.tier('cavalry')>=4,jade=this.has('stored_jade')&&now>=this.jadeAt;
-   if(edge||ring||jade){this.distances.charge=0;this.stats.charge++;
-    if(edge)this.knock(e,this.position(),40,now);
-    if(ring){const C=T.cavalry;this.onShock?.(e.x,e.y,C.ringR);for(const t of this.targets(e,C.ringR,e).slice(0,C.targets)){this.fx(t,false);this.deal(t,raw*C.splash,false);this.knock(t,e,C.push,now);}}
-    if(jade){this.jadeAt=now+4000;const jr=.15*this.state.power('stored_jade');for(const t of this.targets(e,75,e).slice(0,3)){this.fx(t,false);this.deal(t,raw*jr,false);}this.pendingEcho={x:e.x,y:e.y,at:now+250,damage:raw*jr};this.onFx?.('charge',e.x,e.y,96);}
-    this.onCharge?.(e,now);
-   }
-  }
+  if(this.charged()&&!this.state.variantReplaces('stored_edge'))this.releaseCharge(e,raw,now,true);
   // 破阵重击：每 8/7/6 次命中一次重击（震伤 + 震退）
   const hb=this.lv('heavy_break');if(hb&&this.hits%[8,7,6][hb-1]===0){this.stats.heavy++;this.onFx?.('heavy',e.x,e.y,120);for(const t of this.targets(e,80,e).slice(0,1+hb)){const hot=this.isBurning(t,now);this.fx(t,false);this.deal(t,raw*[.3,.4,.5][hb-1],false);this.knock(t,e,30,now);this.burst(t,raw,now,hot);}}
   // 猛将 4 势「震荡」：每第 6 次命中一圈冲击波（眩晕 + 震退）
   if(this.tier('warrior')>=4&&++this.shockHits>=T.warrior.every&&now-this.shockAt>=T.warrior.minGapMs){this.shockHits=0;this.shockAt=now;this.stats.shock++;const W=T.warrior;this.onShock?.(e.x,e.y,W.r);for(const t of this.targets(e,W.r).slice(0,W.targets)){const hot=this.isBurning(t,now);if(t!==e)this.fx(t,false);this.deal(t,raw*W.ratio,false);this.stun(t,W.stunMs,now);if(t!==e)this.knock(t,e,W.push,now);this.burst(t,raw,now,hot);}}
   // 凝神：站定 1 秒（或每 2.5 秒）下一击沿攻击方向贯穿
-  const cc=this.lv('concentration');if(cc&&(this.still>=1000||now-this.focusAt>=2500)&&now-this.focusAt>=800){this.still=0;this.focusAt=now;this.stats.focus++;const origin=this.position(),dx=e.x-origin.x,dy=e.y-origin.y,len=Math.hypot(dx,dy)||1;
+  const cc=this.lv('concentration');if(cc&&!this.state.variantReplaces('concentration')&&(this.still>=1000||now-this.focusAt>=2500)&&now-this.focusAt>=800){this.still=0;this.focusAt=now;this.stats.focus++;const origin=this.position(),dx=e.x-origin.x,dy=e.y-origin.y,len=Math.hypot(dx,dy)||1;
    const line=this.targets(e,160,e).filter(t=>{const x=t.x-e.x,y=t.y-e.y,along=(x*dx+y*dy)/len,side=Math.abs(x*dy-y*dx)/len;return along>=0&&along<=160&&side<=18+t.radius;}).sort((a,b)=>Math.hypot(a.x-e.x,a.y-e.y)-Math.hypot(b.x-e.x,b.y-e.y));
    for(const t of line.slice(0,cc)){this.fx(t,false);this.deal(t,raw*[.25,.35,.45][cc-1],false);}}
   // 断金 / 弓弩 4 势：暴击破甲；弓弩 4 势再溅射旁边 1 人
@@ -177,9 +190,9 @@ export class BuildCombat {
   case 'tactic_windstep':return distanceProgress(this.distances.windstep,120,'下一击增伤');
   case 'tactic_flank':{const l=this.lv('flank');return l?distanceProgress(this.distances.flank,[200,170,140][l-1],'下一击范围追击'):null;}
   case 'treasure_horse_order':return distanceProgress(this.distances.horse,150,'下一击追加伤害');
-  case 'tactic_stored_edge':return distanceProgress(this.distances.charge,T.chargeFull,'冲势已满 · 下一击增伤');
+  case 'tactic_stored_edge':return distanceProgress(this.chargeRatio()*T.chargeFull,T.chargeFull,'冲势已满 · 下一击增伤');
   case 'tactic_heavy_break':{const l=this.lv('heavy_break');if(!l)return null;const n=[8,7,6][l-1];return countProgress(this.hits%n,n,'下一击重击');}
-  case 'treasure_stored_jade':return now<this.jadeAt?timerProgress(this.jadeAt,4000,now,'','冷却'):distanceProgress(this.distances.charge,T.chargeFull,'下一击释放冲击');
+  case 'treasure_stored_jade':return now<this.jadeAt?timerProgress(this.jadeAt,4000,now,'','冷却'):distanceProgress(this.chargeRatio()*T.chargeFull,T.chargeFull,'下一击释放冲击');
   case 'tactic_concentration':return chargeProgress(Math.max(this.still,(now-this.focusAt)*.4),1000,'下一击贯穿','静止');
   case 'tactic_napalm':{const l=this.lv('napalm');return l?timerProgress(this.napalmAt,[9000,8000,7000][l-1],now,'','下次'):null;}
   case 'tactic_gust':{const l=this.lv('gust');return l?timerProgress(this.gustAt,[10000,9000,8000][l-1],now,'','下次'):null;}
@@ -211,11 +224,11 @@ export class BuildCombat {
   const raw=this.rawBase(),pos=this.position();
   // 火油罐：每 9/8/7 秒往身边敌人最密处扔（320 内），地上烧 3 秒（GameScene 用 MartialFields 画火、扣血），落点内的人先点燃
   // 飞行中的罐子落地：这时才起火 / 点燃（2026-11-20 用户「火油罐没看到扔出的动画」：原来扔出的瞬间就地起火；视觉飞行见 systems/PotThrow，用同一个飞行时间对齐）
-  for(let i=this.napalmFlying.length-1;i>=0;i--){const p=this.napalmFlying[i];if(now<p.at)continue;this.napalmFlying.splice(i,1);this.onNapalm?.(p.x,p.y,70,p.dmg*(this.dot?.().mul??1),p.lv);for(const t of this.targets(p,70))this.burn(t,p.burn,now,true);}
-  const np=this.lv('napalm');if(np&&now>=this.napalmAt){const near=this.targets(pos,320);if(near.length){this.napalmAt=now+[9000,8000,7000][np-1];this.stats.napalm++;
+  for(let i=this.napalmFlying.length-1;i>=0;i--){const p=this.napalmFlying[i];if(now<p.at)continue;this.napalmFlying.splice(i,1);if(p.owner!==this.state.variantFor('napalm'))continue;this.onNapalm?.(p.x,p.y,70,p.dmg*(this.dot?.().mul??1),p.lv,p.owner);for(const t of this.targets(p,70))if(!p.owner||!t.isSupplySlot&&!t.ward&&!t.invulnerable&&t.def.behavior!=='wall')this.burn(t,p.burn,now,true);}
+  const np=this.lv('napalm'),owner=this.state.variantFor('napalm') as FieldOwner|undefined;if(np&&owner!=='fire_bulwark'&&now>=this.napalmAt){const near=this.targets(pos,320).filter(t=>!owner||!t.isSupplySlot&&!t.ward&&!t.invulnerable&&t.def.behavior!=='wall');if(near.length){this.napalmAt=now+[9000,8000,7000][np-1];this.stats.napalm++;
    let best=near[0],bn=-1;for(const c of near.slice(0,40)){let n=0;for(const o of near)if(Math.hypot(o.x-c.x,o.y-c.y)<=70)n++;if(n>bn){bn=n;best=c;}}
    const ms=Math.round(Math.max(400,Math.min(700,380+Math.hypot(best.x-pos.x,best.y-pos.y)*.8))); // 与 PotThrow.potFlightMs 同一公式（0.4–0.7 秒）
-   this.napalmFlying.push({at:now+ms,x:best.x,y:best.y,dmg:raw*.25*fireMul,burn:raw*.1,lv:np});this.onNapalmThrow?.(pos.x,pos.y,best.x,best.y,ms);}}
+   this.napalmFlying.push({at:now+ms,x:best.x,y:best.y,dmg:raw*.25*fireMul,burn:raw*.1,lv:np,owner});this.onNapalmThrow?.(pos.x,pos.y,best.x,best.y,ms);}}
   // 疾风：每 10/9/8 秒朝最近的敌人方向吹一阵风，一条线（长 280、宽 70）上的普通敌人被推开
   const gs=this.lv('gust');if(gs&&now>=this.gustAt){const near=this.targets(pos,280);if(near.length){this.gustAt=now+[10000,9000,8000][gs-1];this.stats.gust++;
    const tgt=near.sort((a,b)=>Math.hypot(a.x-pos.x,a.y-pos.y)-Math.hypot(b.x-pos.x,b.y-pos.y))[0],ang=Math.atan2(tgt.y-pos.y,tgt.x-pos.x),ux=Math.cos(ang),uy=Math.sin(ang),len=280,push=[80,100,120][gs-1];

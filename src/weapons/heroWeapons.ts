@@ -1,3 +1,4 @@
+import {FIELD_PAINT,expandingPaint,fieldPaintFor} from '../ui/FieldPaint';
 import type Phaser from 'phaser';
 import type { Enemy } from '../entities/Enemy';
 import type { Player } from '../entities/Player';
@@ -44,18 +45,8 @@ function crackFx(host: WeaponHost, x: number, y: number, angle: number, len: num
     fx.scene.tweens.addCounter({ from: 0, to: 5.99, duration: 520, onUpdate: t => { if (fx.active) fx.setFrame(Math.floor(t.getValue() ?? 0)); }, onComplete: () => fx.destroy() });
     return;
   }
-  const g =host.add.graphics().setDepth(19), ux = Math.cos(angle), uy = Math.sin(angle), nx = -uy, ny = ux;
-  const pts: Array<[number, number]> = []; const steps = 9;
-  for (let i = 0; i <= steps; i++) { const t = i / steps, j = i === 0 ? 0 : (Math.random() - .5) * width * .35; pts.push([x + ux * len * t + nx * j, y + uy * len * t + ny * j]); }
-  const stroke = (w: number, color: number, a: number) => { g.lineStyle(w, color, a); g.beginPath(); g.moveTo(pts[0][0], pts[0][1]); for (const p of pts.slice(1)) g.lineTo(p[0], p[1]); g.strokePath(); };
-  stroke(width * .55, 0x2a1a10, .35); stroke(7, hot ? 0xff5a2a : 0x3b2414, .9); stroke(3, hot ? 0xffd27a : 0xff8a3c, .95);
-  for (let i = 2; i < steps; i += 2) { const [px, py] = pts[i], s = (i % 4 ? 1 : -1) * width * (.35 + Math.random() * .2); g.lineStyle(2, 0x3b2414, .8); g.lineBetween(px, py, px + nx * s + ux * 10, py + ny * s + uy * 10); }
-  g.scene.tweens.add({ targets: g, alpha: 0, delay: 260, duration: 380, onComplete: () => g.destroy() });
-  for (let i = 0; i < 7; i++) {
-    const t = .2 + Math.random() * .8, px = x + ux * len * t, py = y + uy * len * t, side = (Math.random() - .5) * width;
-    const rock = host.add.rectangle(px + nx * side * .3, py + ny * side * .3, 5 + Math.random() * 4, 4 + Math.random() * 3, Math.random() < .5 ? 0x6b4a2c : 0x8a6a44).setDepth(42).setRotation(Math.random() * 3);
-    rock.scene.tweens.add({ targets: rock, x: px + nx * side, y: py + ny * side - 18 - Math.random() * 14, rotation: rock.rotation + 2, alpha: 0, duration: 420 + Math.random() * 160, ease: 'Quad.easeOut', onComplete: () => rock.destroy() });
-  }
+  const fx=host.add.image(x,y,FIELD_PAINT,'furrow').setOrigin(0,.5).setRotation(angle).setDisplaySize(len,width).setDepth(19);
+  fx.scene.tweens.add({targets:fx,alpha:0,delay:260,duration:380,onComplete:()=>fx.destroy()});
 }
 
 /** 一次劈砍朝各方向放出的裂波；同一次出刀里每名敌人只吃一次伤害。 */
@@ -83,6 +74,8 @@ export function zhenbeiBehavior(host: WeaponHost, weapon: WeaponState, dt: numbe
   { const p0 = host.player, r0 = WY_SURROUND.radius; p0.passive.onSurrounded(time, dt, host.grid.query(p0.x, p0.y, r0 + 30).filter(e => e.active && !(e.isSupplySlot && !e.lockTarget) && Math.hypot(e.x - p0.x, e.y - p0.y) <= r0 + e.radius).length); }
   weapon.cooldownLeft -= dt;
   if (weapon.cooldownLeft > 0) return;
+
+  host=host.beginAttack?.()??host;
   const pl = host.player, growth = pl.growth, level = weapon.level;
   const kaishan = growth.masteries.kaishan, heavy = kaishan > 0 && growth.slashCount >= 4;
   const am = host.player.passive.rangeMultiplier('zhenbei_blade'), len = R.crackLen * am, width = R.crackWidth * (heavy ? 1.5 : 1) * am; // 智力范围加成
@@ -112,8 +105,7 @@ export function zhenbeiBehavior(host: WeaponHost, weapon: WeaponState, dt: numbe
     const angles = Array.from({ length: R.whoDaresDirs }, (_, k) => best + k * Math.PI * 2 / R.whoDaresDirs);
     releaseCracks(host, angles, damage * R.whoDaresDamageMul, len * 1.1, width, time, true, false);
     host.heroFx?.('whoDares', pl.x, pl.y - 4, len * 1.1);
-    if (!hasFxSheet(host, 'c')) { const ring = host.add.circle(pl.x, pl.y - 6, 30, 0xff5a3c, 0).setStrokeStyle(6, 0xff6a4a, .9).setDepth(41);
-      ring.scene.tweens.add({ targets: ring, radius: len, alpha: 0, duration: 460, onComplete: () => ring.destroy() }); }
+    if (!hasFxSheet(host, 'c')) expandingPaint(pl.sprite.scene, 'impact', pl.x, pl.y - 6, 60, len * 2, 41, 460);
     // 「谁敢杀我！」大字改由武将台词（ui/HeroBark → warCryText，与马超 / 孙尚香战吼同一套表现）每次触发都喊
     host.cameras.main.shake(120, .003);
   } else {
@@ -148,7 +140,7 @@ export const LIANHUAN_DEF = {
 const mineRadius = (level: number) => R.mineRadius * (1 + .05 * (level - 1));
 
 type MineKind = 'trail' | 'ring' | 'fengpo';
-interface Mine { x: number; y: number; armAt: number; until: number; body: Phaser.GameObjects.Container; core?: Phaser.GameObjects.Sprite; lit: boolean; ring?: RingGroup; kind: MineKind; seq: number; loop?: LoopFire; warned?: number; fuseAt?: number; }
+interface Mine {cast:WeaponHost; x: number; y: number; armAt: number; until: number; body: Phaser.GameObjects.Container; core?: Phaser.GameObjects.Sprite; lit: boolean; ring?: RingGroup; kind: MineKind; seq: number; loop?: LoopFire; warned?: number; fuseAt?: number; }
 interface RingGroup { x: number; y: number; fuseAt: number; mines: Mine[]; links: Phaser.GameObjects.Container; fired: boolean; }
 interface Tether { a: Mine; b: Mine; body: Phaser.GameObjects.Container; }
 interface LoopFire { poly: { x: number; y: number }[]; mines: Mine[]; until: number; nextTick: number; fx: Phaser.GameObjects.Container; box: [number, number, number, number]; onEnd?: () => void; }
@@ -187,11 +179,11 @@ function inPoly(x: number, y: number, poly: { x: number; y: number }[]): boolean
 }
 const polyArea = (poly: { x: number; y: number }[]): number => Math.abs(poly.reduce((s, p, i) => { const q = poly[(i + 1) % poly.length]; return s + p.x * q.y - q.x * p.y; }, 0)) / 2;
 
-/** 火雷：青铜雷壳 + 跳动的雷芯（像素帧；缺图时程序化红芯）。 */
+/** 火雷：青铜雷壳 + 跳动的雷芯（像素帧；缺图时使用火苗贴图）。 */
 function mineBody(host: WeaponHost, x: number, y: number): { body: Phaser.GameObjects.Container; core?: Phaser.GameObjects.Sprite } {
   const parts: Phaser.GameObjects.GameObject[] = [];
   if (texOk(host, 'pangtong_mine')) parts.push(host.add.image(0, 0, 'pangtong_mine').setDisplaySize(30, 30));
-  else parts.push(host.add.circle(0, 0, 11, 0x6a4a24).setStrokeStyle(2, 0xc8a050, 1), host.add.circle(0, 0, 7, 0x3a2614));
+  else parts.push(host.add.image(0, 0, FIELD_PAINT, 'shield').setDisplaySize(26, 24));
   let core: Phaser.GameObjects.Sprite | undefined;
   if (ptFx(host)) {
     // 雷芯：平时在 18–20 帧间慢慢明灭（暗红），将爆时快速闪到亮白
@@ -199,8 +191,8 @@ function mineBody(host: WeaponHost, x: number, y: number): { body: Phaser.GameOb
     const st = { t: 0 }, c0 = core; loopTween(c0, core.scene.tweens.add({ targets: st, t: 3, duration: 780, yoyo: true, repeat: -1, onUpdate: () => { if (core?.active && !core.getData('warn')) core.setFrame(PT.core + Math.min(2, Math.floor(st.t))); } }));
     parts.push(core);
   } else {
-    const glow = host.add.circle(0, -1, 5, 0xff5a2a, .8).setBlendMode(1);
-    loopTween(glow, glow.scene.tweens.add({ targets: glow, scale: 1.8, alpha: .35, yoyo: true, repeat: -1, duration: 260 }));
+    const glow = host.add.image(0, -1, FIELD_PAINT, 'fire').setDisplaySize(11, 14).setAlpha(.8);
+    loopTween(glow, glow.scene.tweens.add({ targets: glow, displayWidth: 16, displayHeight: 20, alpha: .35, yoyo: true, repeat: -1, duration: 260 }));
     parts.push(glow);
   }
   return { body: host.add.container(x, y, parts).setDepth(19).setName('pangtong-mine'), core };
@@ -217,15 +209,13 @@ function warnMine(m: Mine, fast = false): void {
 /** 两雷之间的锁链：正式铁链贴图平铺；缺图时画程序化链环。放进 into（常驻）或闪一下淡出。 */
 function linkFx(host: WeaponHost, a: { x: number; y: number }, b: { x: number; y: number }, into?: Phaser.GameObjects.Container): void {
   const d = Math.hypot(b.x - a.x, b.y - a.y);
-  let obj: Phaser.GameObjects.TileSprite | Phaser.GameObjects.Graphics;
+  let obj: Phaser.GameObjects.TileSprite | Phaser.GameObjects.Image;
   if (texOk(host, 'pangtong_chain')) {
     const t = host.add.tileSprite((a.x + b.x) / 2, (a.y + b.y) / 2, d, 12, 'pangtong_chain').setRotation(Math.atan2(b.y - a.y, b.x - a.x)).setDepth(19.5);
     t.setTileScale(12 / 24, 12 / 24); obj = t;
   } else {
-    const g = host.add.graphics().setDepth(19.5), n = Math.max(2, Math.round(d / 12));
-    g.lineStyle(3, 0x5a4630, .9).lineBetween(a.x, a.y, b.x, b.y);
-    for (let i = 0; i <= n; i++) { const t = i / n; g.lineStyle(2, i % 2 ? 0xe8c070 : 0xb08a48, 1).strokeCircle(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, 3); }
-    obj = g;
+    obj=host.add.image((a.x+b.x)/2,(a.y+b.y)/2,FIELD_PAINT,'net').setDisplaySize(d,10)
+      .setRotation(Math.atan2(b.y-a.y,b.x-a.x)).setDepth(19.5);
   }
   if (into) into.add(obj);
   else { obj.setName('pangtong-link'); obj.scene.tweens.add({ targets: obj, alpha: 0, duration: 320, onComplete: () => obj.destroy() }); }
@@ -253,7 +243,7 @@ function untieAll(s: MineState, m: Mine): void {
 
 function placeMine(host: WeaponHost, s: MineState, x: number, y: number, now: number, life: number, kind: MineKind, ring?: RingGroup): Mine {
   const { body, core } = mineBody(host, x, y);
-  const m: Mine = { x, y, armAt: now + R.mineArmMs, until: now + life, body, core, lit: false, ring, kind, seq: ++s.seq };
+  const m: Mine = { cast:host,x, y, armAt: now + R.mineArmMs, until: now + life, body, core, lit: false, ring, kind, seq: ++s.seq };
   s.mines.push(m); return m;
 }
 
@@ -278,7 +268,7 @@ function explode(host: WeaponHost, s: MineState, m: Mine, damage: number, radius
   if (host.over) return;
   host.spawnFlameFx(m.x, m.y, radius); host.sfx.play('atk_mine');
   const dmg = damage * (chained && host.player.growth.masteries.lianying >= 3 ? 1.2 : 1);
-  for (const e of host.grid.query(m.x, m.y, radius + 30)) if (e.active && Math.hypot(e.x - m.x, e.y - m.y) <= radius + e.radius) host.hitEnemy(e, dmg, now, 'fire'); // 爆炸也炸道具
+  for (const e of host.grid.query(m.x, m.y, radius + 30)) if (e.active && Math.hypot(e.x - m.x, e.y - m.y) <= radius + e.radius) m.cast.hitEnemy(e, dmg, now, 'fire'); // 爆炸也炸道具
   if (!chain) return;
   chain.count++;
   if (!chain.awarded && chain.count >= R.mineChainStack) { chain.awarded = true; host.player.passive.onMineChain(chain.count); }
@@ -356,7 +346,7 @@ export function lianhuanBehavior(host: WeaponHost, weapon: WeaponState, dt: numb
       const b = s.burnAt.get(e.uid);
       if (b && b.spawn === e.spawnId && time < b.at) continue;
       s.burnAt.set(e.uid, { spawn: e.spawnId, at: time + R.tetherTickMs });
-      host.hitEnemy(e, damage * R.tetherBurnMul, time, 'fire');
+      host.hitEnemy(e, damage * R.tetherBurnMul, time, 'fire','secondary');
     }
   }
   if (s.burnAt.size > 400) s.burnAt.clear();
@@ -367,7 +357,7 @@ export function lianhuanBehavior(host: WeaponHost, weapon: WeaponState, dt: numb
       const cx = (lp.box[0] + lp.box[2]) / 2, cy = (lp.box[1] + lp.box[3]) / 2, r = Math.hypot(lp.box[2] - lp.box[0], lp.box[3] - lp.box[1]) / 2 + 20;
       for (const e of host.grid.query(cx, cy, r)) {
         if (!e.active || !inPoly(e.x, e.y, lp.poly)) continue;
-        host.hitEnemy(e, damage * R.loopMul, time, 'fire');
+        host.hitEnemy(e, damage * R.loopMul, time, 'fire','secondary');
         if (e.kind !== 'boss' && !(e.isSupplySlot && !e.lockTarget)) { e.martialSlow = Math.min(time >= e.martialSlowUntil ? 1 : e.martialSlow, 1 - R.loopSlow); e.martialSlowUntil = time + R.loopTickMs + 60; }
       }
     }
@@ -399,6 +389,8 @@ export function lianhuanBehavior(host: WeaponHost, weapon: WeaponState, dt: numb
   }
   weapon.cooldownLeft -= dt;
   if (weapon.cooldownLeft > 0) return;
+
+  host=host.beginAttack?.()??host;
   const foes = host.grid.query(pl.x, pl.y, 320).filter(e => e.active && !(e.isSupplySlot && !e.lockTarget) && Math.hypot(e.x - pl.x, e.y - pl.y) <= 320)
     .sort((a, b) => Math.hypot(a.x - pl.x, a.y - pl.y) - Math.hypot(b.x - pl.x, b.y - pl.y));
   const priority = host.priorityTarget?.(320) ?? null; if (priority) { const i = foes.indexOf(priority); if (i >= 0) foes.splice(i, 1); foes.unshift(priority); }
@@ -465,7 +457,7 @@ export const sunThrowPierce = (level: number): number => R.knifePierceByLevel[lv
 export const sunOrbitDamage = (level: number, stats: PlayerStats): number => [10, 11, 12, 13, 15][lv(level)] * stats.damageMul * stats.meleeMul;
 
 interface OrbitKnife { img: Phaser.GameObjects.Image; readyAt: number; }
-interface ThrownKnife { img: Phaser.GameObjects.Image; vx: number; vy: number; left: number; pierce: number; hit: Set<number>; damage: number; }
+interface ThrownKnife { cast:WeaponHost; img: Phaser.GameObjects.Image; vx: number; vy: number; left: number; pierce: number; hit: Set<number>; damage: number; }
 interface Maid { img: Phaser.GameObjects.Image; until: number; angle: number; nextSlash: number; }
 interface SunState { orbit: OrbitKnife[]; thrown: ThrownKnife[]; maids: Maid[]; spin: number; orbitHit: Map<number, number>; }
 const SUN = new WeakMap<Player, SunState>();
@@ -473,16 +465,7 @@ const sceneOf = (host: WeaponHost): Phaser.Scene => (host.add as unknown as { sc
 
 /** 飞刀贴图：正式手绘 sun_knife；缺图时退回程序画的银白刀身 + 赤红刀柄缠布（兜底）。 */
 function ensureKnifeTexture(host: WeaponHost): string {
-  if (sceneOf(host).textures.exists('sun_knife')) return 'sun_knife'; // 正式飞刀贴图（2026-11-16 ChatGPT）
-  const key = 'sun_knife_tex', scene = sceneOf(host);
-  if (scene.textures.exists(key)) return key;
-  const g = scene.make.graphics({ x: 0, y: 0 }, false);
-  g.fillStyle(0x7a1a14, 1).fillRect(0, 4, 8, 4);
-  g.fillStyle(0xd8b060, 1).fillRect(8, 2, 2, 8);
-  g.fillStyle(0xe8eef4, 1).fillTriangle(10, 2, 10, 10, 30, 6);
-  g.lineStyle(1, 0x8a96a4, 1).lineBetween(11, 6, 28, 6);
-  g.generateTexture(key, 32, 12); g.destroy();
-  return key;
+  return sceneOf(host).textures.exists('sun_knife')?'sun_knife':'blade';
 }
 
 function sunState(host: WeaponHost): SunState {
@@ -503,8 +486,7 @@ function summonMaids(host: WeaponHost, s: SunState, time: number, count: number,
     img.setScale(46 / Math.max(1, img.height)).setDepth(39).setName('sun-maid');
     s.maids.push({ img, until: time + ms, angle, nextSlash: time + 200 });
     // 召唤刀光（过渡）
-    if (SHOW_OWN_RANGE_FX) { const ring = host.add.circle(x, y, 8, 0xff6a5a, 0).setStrokeStyle(3, 0xffc0a0, .9).setDepth(41);
-    ring.scene.tweens.add({ targets: ring, radius: 40, alpha: 0, duration: 320, onComplete: () => ring.destroy() }); }
+    if (SHOW_OWN_RANGE_FX) expandingPaint(pl.sprite.scene, 'spin', x, y, 16, 80, 41, 320);
   }
 }
 
@@ -537,7 +519,7 @@ export function sunKnivesBehavior(host: WeaponHost, weapon: WeaponState, dt: num
     for (const e of host.grid.query(k.img.x, k.img.y, 40)) {
       if (k.pierce <= 0) break;
       if (!e.active || k.hit.has(e.spawnId) || Math.hypot(e.x - k.img.x, e.y - k.img.y) > 10 + e.radius) continue;
-      k.hit.add(e.spawnId); k.pierce--; host.hitEnemy(e, k.damage, time, 'arrow');
+      k.hit.add(e.spawnId); k.pierce--; k.cast.hitEnemy(e, k.damage, time, 'arrow');
     }
     if (k.left <= 0 || k.pierce <= 0 || host.over) { k.img.destroy(); s.thrown.splice(i, 1); }
   }
@@ -564,14 +546,15 @@ export function sunKnivesBehavior(host: WeaponHost, weapon: WeaponState, dt: num
       const f = { t: 0 };
       fx.scene.tweens.add({ targets: f, t: 5.99, duration: 250, onUpdate: () => fx.setFrame(Math.floor(f.t)), onComplete: () => fx.destroy() });
     } else {
-      const arc = host.add.graphics().setDepth(41);
-      arc.lineStyle(3, 0xffe0c0, .95).beginPath().arc(m.img.x, m.img.y, 26, a - .8, a + .8).strokePath();
+      const arc=host.add.image(m.img.x,m.img.y,FIELD_PAINT,'slash').setDisplaySize(28,48).setRotation(a).setDepth(41);
       arc.scene.tweens.add({ targets: arc, alpha: 0, duration: 160, onComplete: () => arc.destroy() });
     }
   }
   // 掷刀
   weapon.cooldownLeft -= dt;
   if (weapon.cooldownLeft > 0) return;
+
+  host=host.beginAttack?.()??host;
   // 掷刀优先打环绕刀够不着的敌人（环外最近者），环内的交给环绕刀；环外没有敌人时才打最近的
   const outer = (R.knifeOrbitR * host.player.passive.rangeMultiplier('sun_knives')) + 30;
   // 统一索敌：环外（首领 > 精锐 > 群怪 > 最近），环外没有敌人时才打环内
@@ -596,7 +579,7 @@ export function sunKnivesBehavior(host: WeaponHost, weapon: WeaponState, dt: num
     if (!t) { const a = Math.atan2(ay, ax) + (k % 2 ? 1 : -1) * .22 * Math.ceil(k / 2), d0 = Math.hypot(ax, ay); ax = Math.cos(a) * d0; ay = Math.sin(a) * d0; }
     const d = Math.hypot(ax, ay) || 1;
     knife.readyAt = time + R.knifeRegenMs;
-    s.thrown.push({ img: host.add.image(sx, sy, tex).setDisplaySize(32, 15).setDepth(41).setRotation(Math.atan2(ay, ax)).setName('sun-thrown-knife'),
+    s.thrown.push({ cast:host, img: host.add.image(sx, sy, tex).setDisplaySize(32, 15).setDepth(41).setRotation(Math.atan2(ay, ax)).setName('sun-thrown-knife'),
       vx: ax / d * R.knifeSpeed, vy: ay / d * R.knifeSpeed, left: (R.knifeRange * host.player.passive.rangeMultiplier('sun_knives')) + 40,
       pierce, hit: new Set(), damage: base * (k === 0 ? 1 : R.knifeExtraMul) });
   }
@@ -622,21 +605,13 @@ export const DIAOCHAN_FANS_DEF = {
   cooldown: (level: number, stats: PlayerStats) => [1.2, 1.2, 1.15, 1.1, 1.05][lv(level)] * stats.cooldownMul,
   desc: '掷出回旋团扇，去回各打一次；命中积魅惑，满层的敌人倒戈攻击同伴',
 };
-interface Fan { img: Phaser.GameObjects.Image; ox: number; oy: number; ex: number; ey: number; back: boolean; t: number; outHit: Set<number>; backHit: Set<number>; damage: number; }
-interface DiaoState { fans: Fan[]; marks: Map<number, Phaser.GameObjects.Text | Phaser.GameObjects.Image>; danceUntil: number; nextTick: number; ribbon?: Phaser.GameObjects.Graphics; }
+interface Fan {cast:WeaponHost; img: Phaser.GameObjects.Image; ox: number; oy: number; ex: number; ey: number; back: boolean; t: number; outHit: Set<number>; backHit: Set<number>; damage: number; }
+interface DiaoState { fans: Fan[]; marks: Map<number, Phaser.GameObjects.Image>; danceUntil: number; nextTick: number; ribbon?: Phaser.GameObjects.Graphics; }
 const DIAO = new WeakMap<Player, DiaoState>();
 
-/** 团扇贴图：正式手绘 diaochan_fan；缺图时退回程序画的粉色扇面 + 金色扇骨（兜底）。 */
+/** 团扇贴图：正式手绘 diaochan_fan；缺图时使用备用贴图。 */
 function ensureFanTexture(host: WeaponHost): string {
-  if (sceneOf(host).textures.exists('diaochan_fan')) return 'diaochan_fan'; // 正式团扇贴图
-  const key = 'diaochan_fan_tex', scene = sceneOf(host);
-  if (scene.textures.exists(key)) return key;
-  const g = scene.make.graphics({ x: 0, y: 0 }, false);
-  g.fillStyle(0xffd6ec, 1).slice(16, 20, 15, Math.PI * 1.1, Math.PI * 1.9, false).fillPath();
-  g.lineStyle(2, 0xe2b04a, 1); for (let k = 0; k <= 4; k++) { const a = Math.PI * (1.1 + .2 * k); g.lineBetween(16, 20, 16 + Math.cos(a) * 15, 20 + Math.sin(a) * 15); }
-  g.fillStyle(0xff7ab8, 1).fillCircle(16, 12, 3);
-  g.generateTexture(key, 32, 24); g.destroy();
-  return key;
+  return sceneOf(host).textures.exists('diaochan_fan')?'diaochan_fan':'orb';
 }
 
 function diaoState(host: WeaponHost): DiaoState {
@@ -664,19 +639,20 @@ export function diaochanFansBehavior(host: WeaponHost, weapon: WeaponState, dt: 
   const seen = new Set<number>();
   for (const c of pl.passive.charmViews()) {
     const e = c.enemy; if (!e.active || e.spawnId !== c.spawnId) continue;
-    const turned = c.turnedUntil > time, label = turned ? '乱' : c.marks ? '♥'.repeat(c.marks) : c.vulnUntil > time ? '惑' : '';
-    if (!label) continue;
+    const turned = c.turnedUntil > time;
+    if (!turned && !c.marks && c.vulnUntil <= time) continue;
     seen.add(e.uid);
-    let t = s.marks.get(e.uid);
-    if (sceneOf(host).textures.exists('charm_heart')) {
-      // 正式标记：粉心（魅惑层数越多越大）/ 断锁链（倒戈中）/ 首领易伤用半透明粉心
-      const key = turned ? 'charm_broken' : 'charm_heart', size = turned ? 22 : c.marks ? 11 + 4 * c.marks : 14;
-      if (!t || t.type !== 'Image') { t?.destroy(); t = host.add.image(e.x, e.y, key).setDepth(60).setName('diaochan-mark'); s.marks.set(e.uid, t); }
-      (t as Phaser.GameObjects.Image).setTexture(key).setDisplaySize(size, size).setAlpha(!turned && !c.marks ? .6 : 1).setPosition(e.x, e.y - e.radius - 24);
-    } else {
-      if (!t) { t = host.add.text(e.x, e.y, '', { fontFamily: 'serif', fontSize: '13px', color: '#ff8fd0', stroke: '#3a0a24', strokeThickness: 3 }).setOrigin(.5).setDepth(60).setName('diaochan-mark'); s.marks.set(e.uid, t); }
-      (t as Phaser.GameObjects.Text).setText(label).setColor(turned ? '#ffe0f4' : '#ff8fd0').setPosition(e.x, e.y - e.radius - 22);
-    }
+    const preferred = turned ? 'charm_broken' : 'charm_heart';
+    const key = sceneOf(host).textures.exists(preferred) ? preferred : FIELD_PAINT;
+    const frame = key === FIELD_PAINT ? (turned ? 'chips' : 'star') : undefined;
+    const size = turned ? 22 : c.marks ? 11 + 4 * c.marks : 14;
+    let mark = s.marks.get(e.uid);
+    if (!mark) {
+      mark = host.add.image(e.x, e.y, key, frame).setDepth(60).setName('diaochan-mark');
+      s.marks.set(e.uid, mark);
+    } else if (mark.texture.key !== key || (frame && mark.frame.name !== frame)) mark.setTexture(key, frame);
+    mark.setTint(frame ? 0xffa9cb : 0xffffff).setDisplaySize(size, size)
+      .setAlpha(!turned && !c.marks ? .6 : 1).setPosition(e.x, e.y - e.radius - 24);
   }
   for (const [uid, t] of s.marks) if (!seen.has(uid)) { t.destroy(); s.marks.delete(uid); }
   // 回旋飞扇
@@ -694,13 +670,18 @@ export function diaochanFansBehavior(host: WeaponHost, weapon: WeaponState, dt: 
     const hits = f.back ? f.backHit : f.outHit;
     for (const e of host.grid.query(f.img.x, f.img.y, 50)) {
       if (!e.active || hits.has(e.spawnId) || Math.hypot(e.x - f.img.x, e.y - f.img.y) > 16 + e.radius) continue;
-      hits.add(e.spawnId); if (e.isSupplySlot) host.hitEnemy(e, f.damage, time, 'arrow'); else fanHit(host, e, f.damage, time);
+      hits.add(e.spawnId); if (e.isSupplySlot) host.hitEnemy(e, f.damage, time, 'arrow'); else fanHit(f.cast, e, f.damage, time);
     }
   }
   // 闭月：舞带环身旋舞
   if (time < s.danceUntil) {
-    if (s.ribbon) { s.ribbon.clear(); if (SHOW_OWN_RANGE_FX) { const a0 = time / 180; s.ribbon.setPosition(pl.x, pl.y - 6);
-      for (let k = 0; k < 3; k++) { const a = a0 + k * Math.PI * 2 / 3; s.ribbon.lineStyle(6 - k, k % 2 ? 0xe9a6ff : 0xffc6ec, .85).beginPath().arc(0, 0, (R.moonRadius * host.player.passive.rangeMultiplier('diaochan_fans')) * (.55 + .15 * k), a, a + 1.6).strokePath(); } } }
+    if(s.ribbon){
+      s.ribbon.clear();
+      if(SHOW_OWN_RANGE_FX){
+        const r=R.moonRadius*host.player.passive.rangeMultiplier('diaochan_fans');
+        fieldPaintFor(s.ribbon).stamp('spin',pl.x,pl.y-6,r*2,r*2,time/650,.78,0xffc6ec);
+      }
+    }
     if (time >= s.nextTick) {
       s.nextTick = time + R.moonTickMs;
       const turnMs = R.turnMs + 500 * growth.masteries.meirenji;
@@ -714,6 +695,8 @@ export function diaochanFansBehavior(host: WeaponHost, weapon: WeaponState, dt: 
   if (s.ribbon) { s.ribbon.destroy(); s.ribbon = undefined; }
   weapon.cooldownLeft -= dt;
   if (weapon.cooldownLeft > 0) return;
+
+  host=host.beginAttack?.()??host;
   const range = R.fanRange * (1 + .15 * growth.masteries.nichang) * host.player.passive.rangeMultiplier('diaochan_fans'); // 智力范围加成
   const target = smartTarget(host, range + 60);
   if (!target) return;
@@ -733,7 +716,7 @@ export function diaochanFansBehavior(host: WeaponHost, weapon: WeaponState, dt: 
   const n = diaochanFanCount(level) + (growth.masteries.nichang >= 3 ? 1 : 0), a0 = Math.atan2(target.y - pl.y, target.x - pl.x), spread = 25 * Math.PI / 180;
   for (let k = 0; k < n; k++) {
     const a = a0 + (k - (n - 1) / 2) * spread, ox = pl.x, oy = pl.y - 8;
-    s.fans.push({ img: host.add.image(ox, oy, tex).setDisplaySize(30, 30).setDepth(41).setName('diaochan-fan'), ox, oy, ex: ox + Math.cos(a) * range, ey: oy + Math.sin(a) * range, back: false, t: 0, outHit: new Set(), backHit: new Set(), damage });
+    s.fans.push({ cast:host,img: host.add.image(ox, oy, tex).setDisplaySize(30, 30).setDepth(41).setName('diaochan-fan'), ox, oy, ex: ox + Math.cos(a) * range, ey: oy + Math.sin(a) * range, back: false, t: 0, outHit: new Set(), backHit: new Set(), damage });
   }
   host.sfx.play('atk_fan');
   weapon.cooldownLeft = Math.max(.25, DIAOCHAN_FANS_DEF.cooldown(level, pl.stats) / growth.attackSpeedMultiplier(time));

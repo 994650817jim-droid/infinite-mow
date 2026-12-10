@@ -1,3 +1,4 @@
+import type {VariantHitContext} from '../systems/SchoolVariantCombat';
 import {ARC_FACTIONS,SCENE_LOOKS} from '../data/sceneLooks';
 import {ensureFactionTextures} from '../systems/FactionPalette';
 import {siegeSourceKeys} from '../data/siege';
@@ -7,6 +8,8 @@ import {FACTION_PROPS, factionPropsSource} from '../systems/PropsV2';
 import {chibiRiverCamp} from '../systems/ChibiRiverCamp';
 import {ThirdSpearWarnings,THIRD_SPEAR,type SpearWindup} from '../systems/ThirdSpearWarnings';
 import {EnemyCamps} from '../systems/EnemyCamps';
+import {ChanganHeavyBow} from '../systems/ChanganHeavyBow';
+import type {EnemyKind} from '../types';
 import type {CampPoint} from '../systems/EnemyCamps';
 import {HubaoBattle} from '../systems/HubaoBattle';
 import {FireShips} from '../systems/FireShips';
@@ -52,9 +55,11 @@ export const THIRD_CONFIG:ArcSceneConfig={key:'ThirdGameScene',arc:'qunxiong',st
 
 export function thirdGameSceneClass(Base:typeof GameScene,cfg:ArcSceneConfig=THIRD_CONFIG){return class ThirdGameScene extends Base{
  protected achievementArc(){return cfg.arc;}
+ protected fieldCourier(accept:(p:{x:number;y:number})=>boolean){return this.enemyCamps?.courierOrder(undefined,accept)??null;}
  protected padTargets(){return this.enemyCamps?.padTargets()??[];}
  protected padClearTargets(){this.enemyCamps?.cancel();}
  private enemyCamps?:EnemyCamps;private fireShips?:FireShips;
+ private heavyBow?:ChanganHeavyBow;
  /** 第五章虎豹骑（突阵 + 5-1 护驾曹纯）。 */
  private hubao?:HubaoBattle;
  /** 3-2 典韦守营（剧情第三章玩法挂钩） */
@@ -103,6 +108,10 @@ export function thirdGameSceneClass(Base:typeof GameScene,cfg:ArcSceneConfig=THI
   /* 5-1「七进七出」：赵云在队击杀虎豹骑 77 骑（systems/ChibiStoryHooks.ts） */
   this.qijin=cfg.arc==='chibi'&&this.thirdStage===1?new QijinTracker({team:()=>[this.runConfig.character,...(this.followers?.members??[]).map(m=>m.recruit.hero??'')],banner:(t,c)=>{this.showWaveBanner(t,false,c);this.sfx.play('gong');},bark:()=>{this.storyDir?.line('chibi-1.qijin',this.player.sprite);}}):undefined;
   this.dianwei=cfg.arc==='qunxiong'&&this.thirdStage===2?new DianweiGuard({scene:this,player:this.player,enemies:()=>this.enemies,allies:()=>this.allies,line:(id,at)=>!!this.storyDir?.line(id,at),hit:(e,d)=>{this.hitEnemy(e,d,this.combatNow,'melee',true,false);},banner:(t,d,c)=>this.showWaveBanner(t,d,c)},this.combatNow):undefined;
+  if(cfg.arc==='qunxiong' && this.thirdStage===1 && !this.hardMode && !this.encounterPreview){
+    this.heavyBow=new ChanganHeavyBow(this,this.legion.warnings,(e,a)=>this.shootBorrowedArrow(e,a));
+    this.events.once('shutdown',()=>{this.heavyBow?.destroy();this.heavyBow=undefined;});
+  }
   this.hudTexts.chapter.setText(this.chapter.name);this.events.once('shutdown',()=>{this.dianwei?.clear();this.dianwei=undefined;this.spearWarnings?.clear();this.spearWarnings=undefined;this.enemyCamps?.clear();this.enemyCamps=undefined;this.controller?.clear();this.controller=undefined;this.fireShips?.clear();this.fireShips=undefined;});
  }
  /** 5-1「七进七出」计数（只在赤壁第一关建） */
@@ -131,7 +140,24 @@ export function thirdGameSceneClass(Base:typeof GameScene,cfg:ArcSceneConfig=THI
  protected sceneFaction():number|null{return ARC_FACTIONS[cfg.arc+'.'+this.thirdStage]??null;}
  protected customBossStep(enemy:Enemy,dt:number,now:number){if(enemy!==this.boss||!this.controller)return false;this.controller.update(dt,now);return true;}
 
+ protected spawnAroundPlayer(kind:EnemyKind,force=false,fieldWave=false):Enemy|null{
+  if(this.heavyBow && !force && !this.bossSpawned && kind!=='elite'){
+    const member=this.heavyBow.enlist(this.combatNow,this.player,(role,x,y)=>this.spawnEnemy(role,x,y));
+    if(member)return member;
+  }
+  return super.spawnAroundPlayer(kind,force,fieldWave);
+ }
+ protected updateEnemies(dt:number,time:number):void{
+  const bow=this.heavyBow;
+  if(bow){
+    if(this.bossSpawned){bow.stop();bow.destroy();this.heavyBow=undefined;}
+    else bow.beforeEnemies(this.combatNow);
+  }
+  super.updateEnemies(dt,time);
+  this.heavyBow?.afterEnemies(this.combatNow);
+ }
  protected customEnemyStep(enemy:Enemy,dt:number,now:number,target:{x:number;y:number}){
+  if(this.heavyBow?.step(enemy,now,this.player))return true;
   // 典韦守营：约四成敌兵改打典韦（步兵照常突刺，只是目标换成典韦；其他兵种走过去贴身砍）
   const dw=this.dianwei;if(dw?.lures(enemy)){const t={x:dw.x,y:dw.y};if(this.behavior===2&&enemy.kind==='infantry')return this.spearStep(enemy,dt,now,t);const dx=t.x-enemy.x,dy=t.y-enemy.y,d=Math.hypot(dx,dy)||1;if(d>enemy.radius+16)this.advanceEnemy(enemy,dx/d,dy/d,dt);else enemy.moveVx=enemy.moveVy=0;return true;}
   if(this.behavior!==2||enemy.kind!=='infantry')return false;
@@ -148,7 +174,7 @@ export function thirdGameSceneClass(Base:typeof GameScene,cfg:ArcSceneConfig=THI
    if(now-pending.due>120||Math.hypot(enemy.x-pending.x,enemy.y-pending.y)>40)return true;
    const p=pending,c=Math.cos(p.angle),s=Math.sin(p.angle),inside=(x:number,y:number,r:number)=>{const dx=x-p.x,dy=y-p.y,along=dx*c+dy*s,side=-dx*s+dy*c;return along>=-r&&along<=THIRD_SPEAR.length+r&&Math.abs(side)<THIRD_SPEAR.width/2+r;};
    enemy.startAttack(now,Math.abs(c)>Math.abs(s)?c<0?'left':'right':s<0?'up':'down');
-   if(inside(this.player.x,this.player.y,this.player.radius))this.player.takeDamage(enemy.def.damage,now);
+   if(inside(this.player.x,this.player.y,this.player.radius))this.player.takeDamage(enemy.def.damage,now,{x:p.x,y:p.y,kind:'normal'});
    for(const u of this.legion.grid.query(p.x,p.y,THIRD_SPEAR.length+30))if(u.active&&inside(u.x,u.y,u.radius))this.legion.hurt(u,enemy.def.damage,now);
    if(this.dianwei?.alive&&inside(this.dianwei.x,this.dianwei.y,18))this.dianwei.hurt(enemy.def.damage,now);
    return true;
@@ -159,13 +185,13 @@ export function thirdGameSceneClass(Base:typeof GameScene,cfg:ArcSceneConfig=THI
   if(d<130&&enemy.shootCd<=0){const angle=Math.atan2(dy,dx);enemy.holdAttackPose(now,angle,THIRD_SPEAR.windupMs);enemy.shootCd=THIRD_SPEAR.cooldown;enemy.contactCd=THIRD_SPEAR.cooldown;this.spear.set(enemy,{spawn:enemy.spawnId,due:now+THIRD_SPEAR.windupMs,x:enemy.x,y:enemy.y,angle});}
   return true;
  }
- protected hitEnemy(enemy:Enemy,raw:number,now:number,source:'melee'|'arrow'|'fire'='melee',ally=false,weaponHit=true){if(enemy===this.boss&&this.controller){raw*=this.controller.incoming(ally);this.controller.hit(now);}return super.hitEnemy(enemy,raw,now,source,ally,weaponHit);}
+ protected hitEnemy(enemy:Enemy,raw:number,now:number,source:'melee'|'arrow'|'fire'='melee',ally=false,weaponHit=true,...context:VariantHitContext){if(enemy===this.boss&&this.controller){raw*=this.controller.incoming(ally);this.controller.hit(now);}return super.hitEnemy(enemy,raw,now,source,ally,weaponHit,...context);}
  /** 第三 / 五章首领控制器自己播倒地帧（4×8 图集 28~31）。 */
  protected bossHasDeathArt(){return !!this.controller;}
- protected killEnemy(enemy:Enemy){this.qijin?.onKill(enemy);this.enemyCamps?.onDestroyed(enemy,this.combatNow);if(enemy===this.boss){if(this.bossRetreats(enemy))this.controller?.clear();else this.controller?.defeat(); /* 败退型（8-1 张郃、5-3 曹仁）不倒地、淡出退走 */
+ protected killEnemy(enemy:Enemy,playerCredit=true){this.qijin?.onKill(enemy);this.enemyCamps?.onDestroyed(enemy,this.combatNow);if(enemy===this.boss){if(this.bossRetreats(enemy))this.controller?.clear();else this.controller?.defeat(); /* 败退型（8-1 张郃、5-3 曹仁）不倒地、淡出退走 */
   // 典韦守营结果（剧情旗标 dianwei，第四章、编年史读）：张绣倒下时典韦还活着 = saved（军功 +80），否则 fell
   if(this.dianwei){const saved=this.dianwei.alive;this.dianwei.finish();setStoryFlag('dianwei',saved?'saved':'fell');if(saved){addMerit(DIANWEI.meritSaved);this.showWaveBanner('典韦得救',false,'恶来无恙');}}}
-  super.killEnemy(enemy);}
+  super.killEnemy(enemy,playerCredit);}
  update(time:number,delta:number){const before=this.combatNow;super.update(time,delta);if(this.combatNow>before&&!this.over&&this.mode==='none'){if(!this.awaitingChest)this.enemyCamps?.update(this.combatNow);this.dianwei?.update((this.combatNow-before)/1000,this.combatNow);this.fireShips?.update(this.combatNow);}this.spearWarnings?.draw(this.enemies,this.spear,this.combatNow,this.player,!this.over);this.controller?.updateDeath(delta);if(this.boss?.active&&this.controller)this.hudTexts.bossEnergy.setText(this.controller.label+(this.legion.count>12?' · 军势护阵':''));}
  protected renderRecruit(){if(this.resting){this.campUI?.open(cfg.campPrefix+this.thirdStage,cfg.stages[this.thirdStage]?.name??'返回天下地图');return;}super.renderRecruit();}
  protected continueCampaign(){if(!this.resting||this.mode!=='rest'||this.thirdStage>=cfg.stages.length)return;const next=(this.thirdStage+1)as ThirdStage;if(!this.thirdTest&&!this.stageGate(next))return;const transfer=packCampaign(this.runConfig.character,this.player,this.legion,this.followers);transfer.chapter='hulao';this.registry.set(cfg.transferKey,transfer);this.registry.set(cfg.stageKey,next);this.registry.set('runConfig',{...this.runConfig,thirdStage:next});this.resting=false;this.scene.restart();}

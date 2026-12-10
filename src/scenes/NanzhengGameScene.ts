@@ -1,3 +1,4 @@
+import type {VariantHitContext} from '../systems/SchoolVariantCombat';
 import Phaser from 'phaser';
 import { GameScene } from './GameScene';
 import { thirdGameSceneClass, type ArcSceneConfig } from './ThirdGameScene';
@@ -82,13 +83,13 @@ export function nanzhengGameSceneClass(Base: typeof GameScene) {
       if (this.over) show(); else this.time.delayedCall(60, show);
     }
     /** 藤甲：主将的攻击在「火攻」期间都算火攻；藤甲兵非火攻只吃 20%、火攻 3 倍并引燃。 */
-    protected hitEnemy(enemy: Enemy, raw: number, now: number, source: 'melee' | 'arrow' | 'fire' = 'melee', ally = false, weaponHit = true): boolean {
+    protected hitEnemy(enemy: Enemy, raw: number, now: number, source: 'melee' | 'arrow' | 'fire' = 'melee', ally = false, weaponHit=true,...context:VariantHitContext): boolean {
       const n = this.nanman;
       if (n && !n.inBurn && enemy.active && !enemy.invulnerable) {
         if (!ally && n.fireActive && source !== 'fire') source = 'fire';
         raw *= n.damageMul(enemy, source === 'fire');
       }
-      return super.hitEnemy(enemy, raw, now, source, ally, weaponHit);
+      return super.hitEnemy(enemy, raw, now, source, ally, weaponHit,...context);
     }
     /** 藤甲兵（本章盾兵位）不带盾牌护层：藤甲减伤 / 怕火由 Nanman 结算，不走通用的「先打盾、本体只吃一成」。 */
     protected spawnEnemy(kind: Enemy['kind'], x: number, y: number, hpScale?: number, force = false, override?: Enemy['def']): Enemy | null {

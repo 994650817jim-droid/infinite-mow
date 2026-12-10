@@ -5,6 +5,7 @@ import {WEAPON_META,weaponName} from '../data/upgrades';
 import {CHARACTER_PASSIVES} from '../data/passives';
 import {FONT,HEADING_FONT,TITLE_FONT,RENDER_SCALE,IS_DESKTOP} from '../config';
 import {attrBadge,setAttrBadge} from './AttrBadge';
+import {isEnglish,translate} from '../i18n/language';
 // 按 CHARACTERS 顺序：原 12 人 + P2（吕布 / 张辽 / 周瑜 / 太史慈 / 曹操）+ P3（甘宁 / 典韦 / 孙权 / 孟获 / 祝融）
 const titles=['游龙先锋','重甲武圣','百步神射','卧龙军师','燕人猛将','西凉锦马','镇北悍将','仁德之主','凤雏军师','巧思机关','弓腰郡主','闭月舞姬','飞将无双','止啼名将','雄姿英发','信义之将','乱世奸雄','锦帆游侠','古之恶来','江东之主','南蛮之王','火神后裔'];const roles=['突进','近战','远程','法术','猛攻','突骑','血战','统御','火计','机关','游射','魅惑','猛攻','突骑','火计','游射','统御','突进','血战','统御','猛攻','游射'];
 /** 闲章与题句（原创短句，取材常见三国典故）。 */
@@ -84,15 +85,17 @@ function scrollTexture(s:Phaser.Scene,w:number,h:number):string{
 
 /** 篆刻印：白文朱底 + 内框 + 印泥斑驳。oval 为椭圆闲章（两字竖排）。 */
 function sealTexture(s:Phaser.Scene,text:string,size:number,oval=false,font=TITLE_FONT):string{
- const key=`ink-seal-${text}-${size}-${oval?1:0}-${RENDER_SCALE}`;if(s.textures.exists(key))return key;
- const w=oval?Math.round(size*.72):size,h=size,{c,ctx}=canvasOf(w,h),r=rng(text.charCodeAt(0)*13+size);
+ const english=isEnglish(),label=translate(text);
+ const key=`ink-seal-${label}-${size}-${oval?1:0}-${RENDER_SCALE}`;if(s.textures.exists(key))return key;
+ const w=english&&!oval?Math.max(size,Math.ceil(label.length*size*.31)+10):oval?Math.round(size*.72):size,h=size,{c,ctx}=canvasOf(w,h),r=rng(text.charCodeAt(0)*13+size);
  ctx.fillStyle='#a8281c';
  if(oval){ctx.beginPath();ctx.ellipse(w/2,h/2,w/2-1,h/2-1,0,0,Math.PI*2);ctx.fill();}
  else{ctx.beginPath();ctx.moveTo(1,2);ctx.lineTo(w-2,1);ctx.lineTo(w-1,h-2);ctx.lineTo(2,h-1);ctx.closePath();ctx.fill();}
  ctx.strokeStyle='#f3e2c4';ctx.lineWidth=Math.max(1,size*.05);
  if(oval){ctx.beginPath();ctx.ellipse(w/2,h/2,w/2-3.5,h/2-3.5,0,0,Math.PI*2);ctx.stroke();}else ctx.strokeRect(3.5,3.5,w-7,h-7);
  ctx.fillStyle='#f6e6c8';ctx.textAlign='center';ctx.textBaseline='middle';
- const chars=[...text];if(chars.length===1){ctx.font=`${Math.round(size*.62)}px ${font}`;ctx.fillText(chars[0],w/2,h/2+1);}
+ const chars=[...text];if(english){ctx.font=`bold ${Math.round(size*.47)}px Georgia, serif`;ctx.fillText(label,w/2,h/2+1,w-9);}
+ else if(chars.length===1){ctx.font=`${Math.round(size*.62)}px ${font}`;ctx.fillText(chars[0],w/2,h/2+1);}
  else{ctx.font=`${Math.round(h*(oval?.3:.34))}px ${font}`;chars.forEach((ch,i)=>ctx.fillText(ch,w/2,h*(.3+i*.42)));}
  ctx.globalCompositeOperation='destination-out';for(let i=0;i<size*1.6;i++){ctx.fillStyle=`rgba(0,0,0,${.35+r()*.5})`;ctx.beginPath();ctx.arc(r()*w,r()*h,.4+r()*1.2,0,Math.PI*2);ctx.fill();}
  ctx.globalCompositeOperation='source-over';
@@ -171,10 +174,10 @@ function rollTexture(s:Phaser.Scene,frameKey:string,w:number,h:number,hang:numbe
  s.textures.addCanvas(key,c)?.setFilter(Phaser.Textures.FilterMode.LINEAR);return key;
 }
 /** 立绘：裁进画心，人物偏左给名列留位，下部渐隐给题跋留白。 */
-function inkHeroTexture(s:Phaser.Scene,id:string,pw:number,ph:number,small:boolean):string{
- const key=`ink-hero3-${id}-${Math.round(pw)}x${Math.round(ph)}-${RENDER_SCALE}`;if(s.textures.exists(key))return key;
+function inkHeroTexture(s:Phaser.Scene,id:string,pw:number,ph:number,small:boolean,figureHeight=ph):string{
+ const key=`ink-hero3-${id}-${Math.round(pw)}x${Math.round(ph)}-${Math.round(figureHeight)}-${RENDER_SCALE}`;if(s.textures.exists(key))return key;
  const src=s.textures.get(inkHeroKey(id)).getSourceImage() as HTMLImageElement,{c,ctx}=canvasOf(pw,ph);ctx.imageSmoothingQuality='high';
- const dh=ph*(small?.98:1.02),dw=dh*src.width/src.height,dx=Math.min(pw*.44-dw/2,pw-dw)+(small?2:0);
+ const dh=figureHeight*(small?.98:1.02),dw=dh*src.width/src.height,dx=isEnglish()?(pw-dw)/2:Math.min(pw*.44-dw/2,pw-dw)+(small?2:0);
  ctx.drawImage(src,dx,small?2:0,dw,dh);
  const fade=ctx.createLinearGradient(0,ph*.62,0,ph);fade.addColorStop(0,'rgba(0,0,0,0)');fade.addColorStop(.55,'rgba(0,0,0,.55)');fade.addColorStop(1,'rgba(0,0,0,.92)');
  ctx.globalCompositeOperation='destination-out';ctx.fillStyle=fade;ctx.fillRect(0,ph*.62,pw,ph*.38);ctx.globalCompositeOperation='source-over';
@@ -199,8 +202,8 @@ export class HeroWarCard{
  private roll?:Phaser.GameObjects.Image;private foldName?:Phaser.GameObjects.Text;private rollH=0;private prog=1;private rollTween?:Phaser.Tweens.Tween;
  /** 精简：主页电脑版只留名字、阵营印、定位印、兵器（2026-11-17 用户「不需要太多字」）。 */
  private compact=false;
- private get trimmed():Phaser.GameObjects.GameObject[]{return this.compact?[this.title,this.verse,this.passive,this.skills]:[];}
- setCompact(on:boolean):void{this.compact=on;for(const o of [this.title,this.verse,this.passive,this.skills])o.setVisible(!on&&!this.folded&&!(o===this.verse&&this.L.small&&!IS_DESKTOP));}
+ private get trimmed():Phaser.GameObjects.GameObject[]{return [...(this.compact?[this.title,this.verse,this.passive,this.skills]:[]),...(isEnglish()?[this.brush,this.leisureSeal]:[])];}
+ setCompact(on:boolean):void{this.compact=on;for(const o of [this.title,this.verse,this.passive,this.skills])o.setVisible(!on&&!this.folded&&!(o===this.verse&&this.L.small&&!IS_DESKTOP));if(isEnglish()&&this.index>=0)this.setHero(this.index);}
  private folded=false;private index=-1;private artKey='';private chosen=false;private readonly L:ScrollLayout;private readonly painted:boolean;private readonly colX:number;private readonly nameTop:number;
  constructor(private s:Phaser.Scene,x:number,y:number,readonly width:number,readonly height:number){
   const w=width,h=height;this.painted=s.textures.exists(INK_FRAME_KEY)&&s.textures.exists(INK_PAPER_KEY);
@@ -285,7 +288,8 @@ export class HeroWarCard{
   else this.scroll.setTexture(scrollTexture(this.s,this.width,hh)).setDisplaySize(this.width,hh+HANG);
   const small=this.L.small;
   if(value)this.nameV.setText(this.name.text).setOrigin(.5).setPosition(this.width/2,hh/2).setLineSpacing(0);
-  else this.nameV.setText([...this.name.text].join('\n')).setOrigin(.5,0).setPosition(this.colX,this.nameTop).setLineSpacing(small?-4:-6);
+  else if(!isEnglish())this.nameV.setText([...this.name.text].join('\n')).setOrigin(.5,0).setPosition(this.colX,this.nameTop).setLineSpacing(small?-4:-6);
+  if(isEnglish()&&this.index>=0)this.layoutEnglish(this.index);
   this.hit.setSize(this.width,hh).setPosition(this.width/2,hh/2);if(this.hit.input)this.hit.input.hitArea.setTo(0,0,this.width,hh);this.paint();
  }
  setSelected(value:boolean):void{this.chosen=value;this.paint();}
@@ -301,12 +305,16 @@ export class HeroWarCard{
   this.loadingText?.setVisible(artPending);
   if(artPending&&(this.index!==index||this.artKey!=='')){this.index=index;this.artKey='';this.s.tweens.killTweensOf(this.art);this.art.setAlpha(0);}
   let artKey:string,place:()=>void;
+  const english=isEnglish(),bands=this.englishBands();
+  const artTop=english?bands.top:py,artHeight=english?bands.footer-artTop:ph;
   if(this.painted&&this.s.textures.exists(inkHeroKey(c.id))){
-   artKey=inkHeroTexture(this.s,c.id,pw,ph,small);place=()=>this.art.setOrigin(0).setDisplaySize(pw,ph).setPosition(px,py);
+   artKey=inkHeroTexture(this.s,c.id,pw,artHeight,small,english?Math.min(ph,(artHeight+bands.verseSpace)*1.32):ph);
+   place=()=>this.art.setOrigin(0).setDisplaySize(pw,artHeight).setPosition(px,artTop);
   }else{
-   const aw=Math.round(pw*.84),ah=Math.round(ph-(small?44:52));
-   artKey=target;place=()=>{const k=Math.min(aw/this.art.width,ah*.8/this.art.height);this.art.setOrigin(.5,0).setScale(k).setPosition(px+pw*.4,py+ah*.08);};
-   if(target===key){artKey='hero-card-ink-'+c.id+'-'+aw+'x'+ah;place=()=>this.art.setOrigin(.5,0).setDisplaySize(aw,ah).setPosition(px+pw*.4,py+4);
+   const aw=Math.round(pw*.84),ah=Math.floor(english?artHeight-4:ph-(small?44:52));
+   const ax=px+pw*(english?.5:.4);
+   artKey=target;place=()=>{const k=Math.min(aw/this.art.width,ah*.8/this.art.height);this.art.setOrigin(.5,0).setScale(k).setPosition(ax,artTop+ah*.08);};
+   if(target===key){artKey='hero-card-ink-'+c.id+'-'+aw+'x'+ah;place=()=>this.art.setOrigin(.5,0).setDisplaySize(aw,ah).setPosition(ax,artTop+4);
     if(!this.s.textures.exists(artKey)){const source=this.s.textures.get(key).getSourceImage() as HTMLImageElement;const artLeft=pw*.4-aw/2,colFrom=(pw-(small?66:84)-artLeft)/aw;this.s.textures.addCanvas(artKey,inkPortrait(source,aw,ah,index*97+aw,colFrom))?.setFilter(Phaser.Textures.FilterMode.LINEAR);}}
   }
   if(!artPending&&(this.index!==index||this.artKey!==artKey)){
@@ -315,17 +323,60 @@ export class HeroWarCard{
   }
   this.name.setText(c.name);this.foldName?.setText(c.name);
   // 画卷版收起时名字写在 foldName 上，竖排名始终更新（否则“先收起再进首页/换将”展开后名字为空）
-  if(this.painted||!this.folded)this.nameV.setText([...c.name].join('\n'));else this.nameV.setText(c.name);
-  this.title.setText([...at(titles, index)].join('\n'));
+  const caption=(s:string)=>isEnglish()?translate(s):[...s].join('\n');
+  if(this.painted||!this.folded)this.nameV.setText(caption(c.name));else this.nameV.setText(c.name);
+  this.title.setText(caption(at(titles, index)));
   const nameBottom=this.nameV.y+this.nameV.height;this.seal.setTexture(sealTexture(this.s,c.faction??'蜀',small?26:32)).setDisplaySize(small?26:32,small?26:32).setY(nameBottom+(small?4:6));
   setAttrBadge(this.attrSeal,c.id);this.attrSeal?.setPosition(this.colX,this.seal.y+(small?30:36));
   this.brush.setDisplaySize(small?40:52,Math.max(small?96:128,this.nameV.height+(small?14:20)));
   this.role.setText(at(roles, index));
   this.roleSeal.setTexture(sealTexture(this.s,at(roles, index),small?30:36,false,HEADING_FONT)).setDisplaySize(small?30:36,small?30:36);
-  this.verse.setText([...at(verses, index)].join('\n'));
+  this.verse.setText(caption(at(verses, index)));
   this.leisureSeal.setTexture(sealTexture(this.s,at(leisure, index),small?26:32,true)).setDisplaySize(Math.round((small?26:32)*.72),small?26:32);
   this.weapon.setText(weaponName(c.startWeapon,c.id));
   this.passive.setText('天赋 · '+CHARACTER_PASSIVES[c.id].name);
-  this.skills.setText(Object.values(MARTIALS).filter(a=>a.character===c.id).map(a=>a.name).join('  ◆  ')).setWordWrapWidth(pw-12).setAlign('center');
+  const arts=Object.values(MARTIALS).filter(a=>a.character===c.id).map(a=>translate(a.name));
+  this.skills.setText(arts.join(isEnglish()?'\n':'  ◆  ')).setWordWrapWidth(pw-12).setAlign('center');
+  if(isEnglish())this.layoutEnglish(index);
+ }
+
+ private englishBands(){
+  const {py,ph,small}=this.L;
+  // The compact home scroll carries the name beneath the painting. On the
+  // detailed scroll, the name and epithet share a dedicated heading above it.
+  const verseSpace=!this.compact&&(!small||IS_DESKTOP)?42:0;
+  return {top:py+(this.compact?0:small?57:66),footer:py+ph-(this.compact?62:small?84:90)-verseSpace,verseSpace};
+ }
+ private layoutEnglish(index:number):void{
+  const {px,py,pw,ph,small}=this.L,c=CHARACTERS[index],center=px+pw/2;
+  const {footer}=this.englishBands();
+  const fit=(label:Phaser.GameObjects.Text,width:number)=>label.setScale(Math.min(1,width/Math.max(1,label.width)));
+  this.nameV.setFontFamily('Georgia, serif').setFontSize(small?18:24).setLineSpacing(0);
+  this.nameV.setText(translate(c.name)).setOrigin(.5,0).setPosition(center,this.compact?footer+3:py+6);
+  if(this.folded&&!this.painted)this.nameV.setOrigin(.5).setPosition(this.width/2,this.foldedHeight/2);
+  fit(this.nameV,pw-18);
+  if(this.foldName){this.foldName.setFontFamily('Georgia, serif').setLetterSpacing(0).setFontSize(small?14:17);fit(this.foldName,pw-6);}
+  this.title.setOrigin(.5,0).setPosition(center,py+8+this.nameV.displayHeight).setFontFamily('Georgia, serif').setFontSize(small?13:15).setLineSpacing(0);
+  fit(this.title,pw-14);
+  this.brush.setVisible(false);this.leisureSeal.setVisible(false);
+  this.verse.setOrigin(.5,1).setPosition(center,py+ph-8).setFontFamily('Georgia, serif').setFontSize(small?11:12).setLineSpacing(0).setAlign('center').setWordWrapWidth(pw-14);
+  this.verse.setScale(Math.min(1,31/Math.max(1,this.verse.height)));
+  const stampHeight=small?21:24;
+  const placeStamp=(stamp:Phaser.GameObjects.Image,x:number)=>{
+   const width=stamp.frame.realWidth/stamp.frame.realHeight*stampHeight;
+   stamp.setOrigin(0,1).setDisplaySize(width,stampHeight).setPosition(x,footer-5);
+   return x+width+4;
+  };
+  const nextX=placeStamp(this.seal,px+6);
+  placeStamp(this.roleSeal,nextX);
+  this.attrSeal?.setOrigin(1,1).setPosition(px+pw-6,footer-5);
+  this.rules.clear().fillStyle(0xf5e3be,.72).fillRect(px+2,footer,pw-4,py+ph-footer-5);
+  this.rules.lineStyle(1,0x684f31,.8).lineBetween(px+5,footer,px+pw-5,footer).lineBetween(px+5,py+ph-5,px+pw-5,py+ph-5);
+  if(this.compact)this.root.moveAbove<Phaser.GameObjects.GameObject>(this.nameV,this.rules);
+  else this.root.moveAbove<Phaser.GameObjects.GameObject>(this.verse,this.rules);
+  this.weapon.setFontFamily('Georgia, serif').setFontSize(this.compact?15:small?16:18).setLetterSpacing(0).setY(footer+(this.compact?33:6));fit(this.weapon,pw-12);
+  this.passive.setFontFamily('Arial, sans-serif').setFontSize(small?13:14).setY(footer+29);fit(this.passive,pw-12);
+  this.skills.setFontFamily('Arial, sans-serif').setFontSize(small?12:13).setPosition(center,footer+47).setLineSpacing(0).setWordWrapWidth(0);
+  fit(this.skills,pw-12);
  }
 }

@@ -144,7 +144,7 @@ export class MountainPass {
   get pangtongSaved() { return !!this.pt && !this.pt.down; }
   private hurtPangtong(d: number) {
     const pt = this.pt; if (!pt || pt.down) return;
-    pt.hp -= d; pt.hurtAt = this.h.now(); this.stats.pangtongHits++; pt.img.setTintFill(0xffffff); this.h.scene.time.delayedCall(80, () => pt.img.active && pt.img.clearTint());
+    pt.hp -= d; pt.hurtAt = this.h.now(); this.stats.pangtongHits++; pt.img.setTint(0xffb89d); this.h.scene.time.delayedCall(80, () => pt.img.active && pt.img.clearTint());
     if (pt.hp <= 0) { pt.down = true; pt.hp = 0; pt.img.setTint(0x6a5050).setAlpha(.65).setAngle(80); pt.label.setText('庞统 · 中箭'); this.h.banner('凤雏中箭！', true, '庞统落马……'); this.h.crisis?.onFall(); }
   }
   private updateCrisis(dt: number, now: number) {

@@ -108,3 +108,39 @@
   .campaign-gate header, .coop-layer .campaign-gate header { min-height: 85px; padding-block: 6px; }
   .campaign-gate h2, .coop-layer .campaign-gate h1 { font-size: 26px; }
 }
+
+.campaign-gate:lang(en) { font-family: "Segoe UI", system-ui, sans-serif; }
+.campaign-gate:lang(en) :is(h1,h2,h3) {
+  font-family: Georgia, "Times New Roman", serif;
+  letter-spacing: normal;
+  text-wrap: balance;
+}
+.campaign-gate:lang(en) button, .coop-layer .campaign-gate:lang(en) footer button {
+  font-family: inherit;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: normal;
+}
+.campaign-gate:lang(en) .commander { right: 0; }
+.campaign-gate:lang(en) .report-caption { letter-spacing: .025em; }
+.campaign-gate:lang(en) .roster {
+  grid-template-columns: repeat(auto-fill,minmax(76px,1fr));
+}
+.campaign-gate:lang(en) .roster li { overflow-wrap: anywhere; }
+@media (max-width: 550px) {
+  .campaign-gate:lang(en) header > :not(img) { max-width: 77%; }
+  .campaign-gate:lang(en) h2, .coop-layer .campaign-gate:lang(en) h1 {
+    font-size: clamp(25px,6.7vw,32px);
+    line-height: 1.12;
+    margin-block: 4px;
+  }
+  .campaign-gate:lang(en) .report-stages li { grid-template-columns: 1fr; gap: 1px; }
+  .campaign-gate:lang(en) .report-stages progress { margin-top: 3px; }
+  .campaign-gate:lang(en) .report-member { grid-template-columns: minmax(0,1fr); }
+  .campaign-gate:lang(en) .report-member h3 {
+    display: flex; gap: 8px; align-items: center; grid-row: auto;
+  }
+  .campaign-gate:lang(en) .report-member p { grid-column: 1; }
+  .campaign-gate:lang(en) .report-body:has(.report-tabs) { display: block; overflow-y: auto; }
+  .campaign-gate:lang(en) .report-body .report-page { overflow: visible; }
+}

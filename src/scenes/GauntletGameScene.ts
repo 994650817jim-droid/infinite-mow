@@ -1,3 +1,4 @@
+import type {VariantHitContext} from '../systems/SchoolVariantCombat';
 import { queueTreeArt } from '../systems/Terrain';
 import { queueMapScrollArt } from '../ui/BattleMap';
 import { HEAL_SPOT_ART } from '../data/battleHeal';
@@ -19,7 +20,7 @@ import { getBattleChapter, getChapter, type ChapterDef } from '../data/chapters'
 import type { EnemyDef } from '../data/enemies';
 import { GAUNTLET, GAUNTLET_MOVES, GAUNTLET_POOL, GAUNTLET_TROOPS, type GauntletArc, type GauntletProps, endlessBoss, gauntletReward, pickBosses, gauntletPool, GAUNTLET_NAME, waveScale, type GauntletBoss } from '../data/gauntlet';
 import { GAUNTLET_RECRUIT, recruitCost, recruitTier } from '../data/gauntletCards';
-import { TROOPS } from '../data/legion';
+import { TROOPS, type TroopKind as LegionTroopKind } from '../data/legion';
 import { campaignHonour, campaignPanel, campaignStages } from '../ui/GauntletCampaignPanel';
 import { drawRecruitCard, preloadRecruitPortraits } from '../ui/GauntletRecruitCard';
 import { GAUNTLET_BUILD, RARITY, STAR_CARD_IDS, cardCategory, cardRarity, pickByRarity, rollRarity, starCardPool, type GCategory, type GRarity, type StarCard } from '../data/gauntletCards';
@@ -514,7 +515,7 @@ export function gauntletGameSceneClass(Base: typeof GameScene) {
       return null;
     }
 
-    // ———— 花钱币招兵（钱币小出口）：斩将后清场那几秒，屏幕下方一个按钮 ————
+    // 斩将后的清场期间，可以花钱币招募本阵开放的兵种。
     private gRecruitBtn: Phaser.GameObjects.Container | null = null;
     private gRecruitCardState = '';
     /** 本局招了几次 / 几名兵（结算「本局打法」用）。 */
@@ -526,15 +527,27 @@ export function gauntletGameSceneClass(Base: typeof GameScene) {
       return this.gPhase === 'clear' && this.mode === 'none' && !this.over && !!this.player?.alive
         && (!this.checkpointArmy || !!this.confirmedTier);
     }
-    /** 招一次：按本阵兵种表随机一种，per 名，花 recruitCost(阵数) 钱币；兵的阶抬到本阵档位。钱不够返回 false。 */
-    recruitTroops(): boolean {
+    recruitTroops(kind: LegionTroopKind): boolean {
       if (!this.recruitOpen()) return false;
-      const cost = recruitCost(this.gWave), T = recruitTier(this.gWave); if (this.legion.food < cost) return false;
-      const kind = T.kinds[Math.floor(Math.random() * T.kinds.length)];
-      this.legion.food -= cost; for (let i = 0; i < 3 && this.legion.levels[kind] < T.level; i++) this.legion.train(kind, true);
-      this.legion.recruit(kind, GAUNTLET_RECRUIT.per, true); this.gRecruits.times++; this.gRecruits.men += GAUNTLET_RECRUIT.per;
-      this.sfx.play('gong'); this.showGrowthNotice(`招兵 · ${TROOPS[kind].name} ×${GAUNTLET_RECRUIT.per}（${this.legion.levels[kind]} 阶）· −${cost} 钱币`);
+      const cost = recruitCost(this.gWave), tier = recruitTier(this.gWave);
+      if (!tier.kinds.includes(kind) || this.legion.food < cost) return false;
+      const before = this.legion.recruited;
+      if (!this.legion.recruit(kind, GAUNTLET_RECRUIT.per, true)) return false;
+      while (this.legion.levels[kind] < tier.level) {
+        if (!this.legion.train(kind, true)) break;
+      }
+      this.legion.food -= cost;
+      const added = this.legion.recruited - before;
+      this.gRecruits.times++;
+      this.gRecruits.men += added;
+      this.sfx.play('gong'); this.showGrowthNotice(`招兵 · ${TROOPS[kind].name} ×${added}（${this.legion.levels[kind]} 阶）· −${cost} 钱币`);
       this.paintRecruit(); return true;
+    }
+    padCapture(): boolean {
+      return !(this.gRecruitBtn?.visible && this.recruitOpen()) && super.padCapture();
+    }
+    padFilter(obj: Phaser.GameObjects.GameObject): boolean {
+      return this.gRecruitBtn?.visible && this.recruitOpen() ? obj.parentContainer === this.gRecruitBtn : super.padFilter(obj);
     }
     private paintRecruit(): void {
       if (!this.recruitOpen()) {
@@ -548,8 +561,8 @@ export function gauntletGameSceneClass(Base: typeof GameScene) {
       const root = this.gRecruitBtn ??= this.add.container().setScrollFactor(0).setDepth(DEPTH.hud + 5).setName('gauntlet-recruit');
       this.gRecruitCardState = state;
       drawRecruitCard(this, root, { kinds: tier.kinds, level: tier.level, count: GAUNTLET_RECRUIT.per,
-        price: recruitCost(this.gWave), funds: this.legion.food, army: this.legion.count }, enter, () => {
-        if (this.recruitOpen() && this.recruitTroops()) {
+        price: recruitCost(this.gWave), funds: this.legion.food, army: this.legion.count }, enter, kind => {
+        if (this.recruitTroops(kind)) {
           this.tweens.add({ targets: root, alpha: { from: .76, to: 1 }, duration: 140 });
         }
       });
@@ -685,7 +698,16 @@ export function gauntletGameSceneClass(Base: typeof GameScene) {
       if (this.spawnTimer <= 0 && this.activeEnemyCount() < cap) {
         this.spawnTimer = this.chapter.spawnInterval(t) / sc.count * (bossOn ? GAUNTLET.bossInterval : 1);
         const burst = Math.max(1, Math.round(this.chapter.spawnBurst(t) * sc.count * (bossOn ? GAUNTLET.bossBurst : 1)));
-        for (let i = 0; i < burst; i++) { if (this.activeEnemyCount() >= cap) break; const special=this.traits?pickGauntletRoster(this.gWave,t,tallyRoster(this.enemies)):null; const spawned=special?this.traits!.spawnSpecial(special):null; if (!spawned&&!this.spawnAroundPlayer(this.chapter.pickEnemy(t))) break; this.gStats.spawned++; }
+        for (let i = 0; i < burst && this.activeEnemyCount() < cap; i++) {
+          const special = this.traits ? pickGauntletRoster(this.gWave, t, tallyRoster(this.enemies)) : null;
+          if (!(special && this.traits?.spawnSpecial(special))) {
+            const kind = this.chapter.pickEnemy(t);
+            const soldier = this.gPhase === 'mow' && kind !== 'elite' && kind !== 'boss'
+              ? this.spawnFieldWaveUnit(kind) : this.spawnAroundPlayer(kind);
+            if (!soldier) break;
+          }
+          this.gStats.spawned++;
+        }
       }
       if (this.gPhase === 'mow' && this.waveT >= this.gEliteAt) { this.gEliteAt = this.waveT + GAUNTLET.eliteEvery; this.spawnAroundPlayer('elite', true); }
     }
@@ -777,6 +799,7 @@ export function gauntletGameSceneClass(Base: typeof GameScene) {
     private variant(b: GauntletBoss): GauntletBoss { const L = b.late; return L && this.gWave >= L.fromWave ? { ...b, arc: L.arc, stage: L.stage, ctrl: L.ctrl } : b; }
     /** 名将登场：先收掉上一位留下的控制器，按这一阵换关卡定义，再出首领（带亲兵）。 */
     startBoss(): void {
+      this.clearFieldWarbands();
       this.clearGauntletDual();
       clearSurvivorBossFx(this);
       const b = this.variant(this.waveBoss());
@@ -820,7 +843,14 @@ export function gauntletGameSceneClass(Base: typeof GameScene) {
       this.gRises = b.rises?.count ?? 0; this.gPauseUntil = 0;
       this.spawnProps(b, boss, now); this.spawnEscort(b, boss, now);
       // 亲兵：围在名将身边（他自己那一章的兵，强度按本阵）
-      let k = 0; for (const [kind, n] of GAUNTLET.guards) for (let i = 0; i < n; i++, k++) { const a = k / 4 * Math.PI * 2; this.spawnEnemy(kind, boss.x + Math.cos(a) * 70, boss.y + Math.sin(a) * 50, 1, true, this.guard(kind)); }
+      let k = 0;
+      for (const [kind, n] of GAUNTLET.guards) {
+        for (let i = 0; i < n; i++, k++) {
+          const angle = k / 4 * Math.PI * 2;
+          const guard = this.spawnEnemy(kind, boss.x + Math.cos(angle) * 70, boss.y + Math.sin(angle) * 50, 1, true, this.guard(kind));
+          if (guard && !b.dual) this.enrollBossGuard(boss, guard);
+        }
+      }
       const last = challengeChoices(this.gTier,this.gWave,GAUNTLET.waves,this.mythicSize).length>0;
       this.gTrack?.bossUp(this.gWave, this.head(b)); void last;
       // 名将登场只留基类的水墨横幅（称号 + 名字），约 2.7 秒内顶部不放别的横幅、计时与进度条小字先藏（11-21 验收：顶部挤成一团）；「杂兵减半」不再提示
@@ -857,12 +887,12 @@ export function gauntletGameSceneClass(Base: typeof GameScene) {
       }
       return super.customBossStep(enemy, dt, now);
     }
-    protected hitEnemy(enemy: Enemy, raw: number, now: number, source: 'melee' | 'arrow' | 'fire' = 'melee', ally = false, weaponHit = true) {
+    protected hitEnemy(enemy: Enemy, raw: number, now: number, source: 'melee' | 'arrow' | 'fire' = 'melee', ally = false, weaponHit = true, ...context:VariantHitContext) {
       if (raw>0 && this.gCtrl instanceof MythicBossController && this.gCtrl.strikeEye(enemy,now)) return true;
       if (!ally && this.hillHasPlayer()) raw *= this.gCur?.hill?.playerDmg ?? 1; // 高地圈：主将站在里面伤害加成
       const E = this.gEscort;
       if (E && enemy === E.e) { // 随行护卫：打到 leaveAt 血线退场（不算斩将）
-        if (E.leaving) return super.hitEnemy(enemy, 0, now, source, ally, weaponHit);
+        if (E.leaving) return false;
         raw *= E.ctrl.incoming(ally); E.ctrl.hit(now);
         const floor = enemy.maxHp * E.def.leaveAt; if (enemy.hp - raw <= floor) { raw = Math.max(0, enemy.hp - floor); this.time.delayedCall(0, () => this.escortLeave()); }
       }
@@ -870,7 +900,8 @@ export function gauntletGameSceneClass(Base: typeof GameScene) {
         raw *= (this.gCtrl.incoming?.(ally) ?? 1) * this.propsMul() * (E && !E.leaving && E.e.active ? E.def.takenMul : 1); this.gCtrl.hit?.(now);
         if (this.gRises > 0 && enemy.hp - raw <= 0) { raw = Math.max(0, enemy.hp - 1); this.time.delayedCall(0, () => this.bossRise()); } // 孟获三擒：倒下原地再起
       }
-      return super.hitEnemy(enemy, raw, now, source, ally, weaponHit);
+      if(raw<=0)return false; // A retreat or scripted rise can consume the last damage point.
+      return super.hitEnemy(enemy, raw, now, source, ally, weaponHit, ...context);
     }
     protected bossHasDeathArt() { return !!this.gCtrl?.updateDeath || super.bossHasDeathArt(); }
     protected killEnemy(enemy: Enemy) {
@@ -882,6 +913,7 @@ export function gauntletGameSceneClass(Base: typeof GameScene) {
     protected spawnBossChest(_x: number, _y: number, _done: () => void): void { this.onBossDown(); }
     private onBossDown(): void {
       const b = this.gCur; if (!b || this.gPhase !== 'boss') return;
+      this.clearFieldWarbands();
       this.gTrack?.bossDown(this.gWave); this.clearProps(true); this.escortLeave();
       this.gKills.push(b); this.gPhase = 'clear'; this.gAt = this.elapsed; this.gLootShown = false; this.traits?.clear();
       const checkpoint = challengeChoices(this.gTier,this.gWave,GAUNTLET.waves,this.mythicSize).length > 0;
@@ -1196,6 +1228,7 @@ export function gauntletGameSceneClass(Base: typeof GameScene) {
       });
     }
     nextWave(): void {
+      this.clearFieldWarbands();
       if (this.confirmedTier) {
         this.gTier=this.confirmedTier;
         this.gEndless=this.gTier==='endless';

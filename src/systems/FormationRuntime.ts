@@ -52,7 +52,7 @@ export class FormationRuntime {
   private main(base: number): number { return Math.min(FORMATION.mainCap, base * this.pow().mul); }
   /** 阵势生效：有阵、成阵、护阵。 */
   get formed(): boolean { return !!this.current && this.clock >= this.settleUntil && this.h.legion.order === 'guard'; }
-  private on(u: Ally): boolean { return this.formed && this.h.legion.formation.inForm.has(u.id); }
+  private on(u: Ally): boolean { return this.formed && this.h.legion.formation.inForm.has(u.id) && this.h.legion.formationGuard(u); }
 
   // ———— Legion 接口 ————
   dmg(u: Ally, e: Enemy): number {
@@ -119,7 +119,7 @@ export class FormationRuntime {
     this.idx = 1 - this.idx; this.current = this.loadout[this.idx];
     this.settleUntil = now + (this.current === 'bazhen' ? FORMATION.bazhenSettleMs : FORMATION.settleMs);
     this.cdMs = formationSwitchMs(this.h.majors()); this.cdUntil = now + this.cdMs; this.powerAt = -1e9; this.charging.clear();
-    this.apply(); this.stats.switches++;
+    this.h.legion.rankOverride=false;this.apply(); this.stats.switches++;
     const d = FORMATIONS[this.current]; this.h.banner('变阵 · ' + d.name, d.main); this.h.sfx?.('formation_switch');
     return true;
   }
@@ -179,19 +179,19 @@ export class FormationRuntime {
     const fs = this.h.followers(); if (fs) fs.formation = cur ? this.followerHooks : null;
     // 士兵移速
     const formed = this.formed;
-    for (const u of L.units) { if (!u.active) continue; const on = formed && L.formation.inForm.has(u.id); u.formSpeed = !on ? 1 : cur === 'circle' ? 1 + FORMATION.circle.speed : cur === 'snake' ? 1 + FORMATION.snake.speed : 1; }
+    for (const u of L.units) { if (!u.active) continue; const on = this.on(u); u.formSpeed = !on ? 1 : cur === 'circle' ? 1 + FORMATION.circle.speed : cur === 'snake' ? 1 + FORMATION.snake.speed : 1; }
     // 锋矢冲锋：沿途撞开并打一下
-    if (this.charging.size) { const W = FORMATION.wedge; for (const [u, c] of this.charging) { if (!u.active || now >= c.until) { this.charging.delete(u); continue; }
+    if (this.charging.size) { const W = FORMATION.wedge; for (const [u, c] of this.charging) { if (!u.active || now >= c.until || !L.acceptsFormationSortie(u)) { this.charging.delete(u); continue; }
       for (const e of this.h.enemiesNear(u.x, u.y, 34)) { if (!e.active || e.isSupplySlot || c.hits.has(e.spawnId)) continue; c.hits.add(e.spawnId); this.h.hit(e, this.allyDmg(u) * W.chargeHit); this.stats.chargeHits++;
         if (e.kind !== 'boss' && !e.controlImmune && e.def.behavior !== 'wall') { const side = (e.x - u.x) * -u.ai.faceY + (e.y - u.y) * u.ai.faceX >= 0 ? 1 : -1; e.sprite.x += -u.ai.faceY * side * W.chargePush; e.sprite.y += u.ai.faceX * side * W.chargePush; } } } }
     // 雁行齐射
     for (let i = this.volleys.length - 1; i >= 0; i--) { const v = this.volleys[i]; if (now < v.at) continue; this.volleys.splice(i, 1); const targets = this.h.enemiesNear(v.x, v.y, FORMATION.geese.volleyR).filter(e => e.active && !e.isSupplySlot); if (!targets.length) continue;
-      for (const u of L.units) if (u.active && u.def.ranged && L.formation.inForm.has(u.id)) { const e = targets[Math.floor(Math.random() * targets.length)]; L.volley(u, e, this.allyDmg(u), now + 160); }
+      for (const u of L.units) if (u.active && u.def.ranged && L.formation.inForm.has(u.id) && L.acceptsFormationSortie(u)) { const e = targets[Math.floor(Math.random() * targets.length)]; L.volley(u, e, this.allyDmg(u), now + 160); }
       this.stats.volleys++; }
     if (!formed) return;
     // 长蛇绕击
     if (cur === 'snake') { const S = FORMATION.snake, mul = Math.min(2, this.pow().mul);
-      for (const u of L.units) { if (!u.active || !L.formation.inForm.has(u.id) || u.kind === 'medic') continue; if (now < (this.grazeAt.get(u.id) ?? 0)) continue;
+      for (const u of L.units) { if (!u.active || !this.on(u) || u.kind === 'medic') continue; if (now < (this.grazeAt.get(u.id) ?? 0)) continue;
         const e = this.h.enemiesNear(u.x, u.y, S.grazeR).find(x => x.active && !x.isSupplySlot && !x.invulnerable); if (!e) continue;
         this.grazeAt.set(u.id, now + S.grazeMs); this.h.hit(e, this.allyDmg(u) * S.graze * mul); this.stats.graze++; } }
     // 八阵：阵内减速、困阵
@@ -201,5 +201,6 @@ export class FormationRuntime {
   }
   /** 士兵一击的基础伤害（同 Legion 的出手公式，不含兵种特例）。 */
   private allyDmg(u: Ally): number { return u.def.damage * (1 + .25 * (u.level - 1)) * this.h.legion.drillMultiplier * this.h.player.growth.allyDamageMultiplier(); }
-  clear(): void { this.charging.clear(); this.volleys.length = 0; this.grazeAt.clear(); const P = this.h.player; P.formationTakenMul = 1; P.formationSpeedMul = 1; P.passive.formationRangeMul = 1; }
+  cancelSortie(): void { this.charging.clear(); this.volleys.length = 0; }
+  clear(): void { this.cancelSortie(); this.grazeAt.clear(); const P = this.h.player; P.formationTakenMul = 1; P.formationSpeedMul = 1; P.passive.formationRangeMul = 1; }
 }

@@ -1,3 +1,4 @@
+import { battleFlash } from './ArtEffects';
 import Phaser from 'phaser';
 import type {Enemy} from '../entities/Enemy';
 import type {Player} from '../entities/Player';
@@ -176,7 +177,7 @@ export class XiliangBattle {
       // 按本帧走过的线段判定（低帧率时一帧可走几十像素，只看终点会穿过主将）
       const along = Math.max(0, Math.min(step, (p.x - x0) * r.dx + (p.y - y0) * r.dy)), cx = x0 + r.dx * along, cy = y0 + r.dy * along;
       if (!x.hit && Math.hypot(p.x - cx, p.y - cy) < p.radius + e.radius + 8) {
-        x.hit = true; if (p.takeDamage(this.raid.damage, now)) this.h.scene.cameras.main.flash(120, 180, 40, 40, false);
+        x.hit = true; if (p.takeDamage(this.raid.damage, now)) battleFlash(this.h.scene, 120, 0xb42828);
         // 横向撞开（离开冲锋道）
         const cross = (p.x - e.x) * -r.dy + (p.y - e.y) * r.dx, s = cross >= 0 ? 1 : -1;
         p.sprite.x += -r.dy * s * this.raid.knockback + r.dx * 18; p.sprite.y += r.dx * s * this.raid.knockback + r.dy * 18;

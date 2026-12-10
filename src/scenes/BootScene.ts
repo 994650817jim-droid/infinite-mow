@@ -1,3 +1,4 @@
+import { loadFieldPaint } from '../ui/FieldPaint';
 import { shouldPlayOpening } from '../systems/BattleSettings';
 import { DEFENSE_V2 } from '../data/defenseV2';
 import { FIREPIT_ART } from '../data/fireProps';
@@ -25,7 +26,8 @@ import { loadEnvGround } from '../systems/EnvGround';
 import { applyPropsV2, loadPropsV2 } from '../systems/PropsV2';
 import { RENDER_SCALE } from '../config';
 import { artStyle, v2Filter } from '../systems/ArtStyle';
-import { applyArtStyleUrls, applyV2TroopFrames, isV2Texture, rotateV2StandFrames } from '../systems/ArtStyle';
+import { INFANTRY_DEATH, registerInfantryDeathFrames } from '../systems/InfantryDeathArt';
+import { applyArtStyleUrls, applyV2TroopFrames, isV2Texture, loadV2TroopSheets, rotateV2StandFrames } from '../systems/ArtStyle';
 
 export class BootScene extends Phaser.Scene {
   private shellOnly=false;
@@ -38,10 +40,30 @@ export class BootScene extends Phaser.Scene {
   }
 
   preload(): void {
+    const heavyPreview=new URLSearchParams(location.search);
+    if(import.meta.env.DEV && heavyPreview.get('dev')==='1' && heavyPreview.get('borrowedArrow')==='1' && !this.registry.get('borrowedPreviewOpened')){
+      this.registry.set('borrowedPreviewOpened',true);this.registry.set('loadBattle',true);
+      this.registry.set('worldStagePick',1);this.registry.set('pendingThird',true);
+    }
+    if (import.meta.env.DEV && !this.registry.get('wuchaoPreviewOpened') && !this.registry.get('yanjinPreviewOpened') && !this.registry.get('baimaPreviewOpened')) {
+      const q = new URLSearchParams(location.search);
+      const baima = q.get('baimaPreview') === '1';
+      const yanjin = q.get('yanjinPreview') === '1';
+      if (q.get('dev') === '1' && (baima || yanjin || q.get('wuchaoPreview') === '1')) {
+        this.registry.set(baima ? 'baimaPreviewOpened' : yanjin ? 'yanjinPreviewOpened' : 'wuchaoPreviewOpened', true);
+        this.registry.set('loadBattle', true);
+        this.registry.set('worldStagePick', baima ? 1 : yanjin ? 2 : 3);
+        this.registry.set('pendingWarlord', 'GuanduChapterScene');
+      }
+    }
     // 名将连战（开发构建 ?gauntlet=1）：开机直接进一局（主将用上次的武将；加 dev=1 是测试存档、名将池全开）
     {const q=new URLSearchParams(location.search);if(import.meta.env.DEV&&q.get('gauntlet')==='1'&&!this.registry.get('gauntletArmed')){this.registry.set('gauntletArmed',true);this.registry.set('loadBattle',true);this.registry.set('pendingWarlord','GauntletGameScene');let hero='zhaoyun';try{hero=localStorage.getItem('im_last_hero')||hero;}catch{/* 存储不可用 */}this.registry.set('runConfig',{character:hero});}}
     // 守城 v2 一键预览（?dev=1&defenseV2=1&defensePreview=1）：测试存档，开机直接进一场中城守城（data/defenseV2.ts DEFENSE_V2.preview）
     {const q=new URLSearchParams(location.search);if(import.meta.env.DEV&&q.get('dev')==='1'&&q.get('defensePreview')==='1'&&!this.registry.get('defensePreviewArmed')){this.registry.set('defensePreviewArmed',true);this.registry.set('defensePreview',true);this.registry.set('loadBattle',true);this.registry.set('pendingWarlord','SiegeGameScene');this.registry.set('siegeCity',DEFENSE_V2.preview.city);this.registry.set('siegeMode','defense');this.registry.set('runConfig',{character:'zhaoyun'});}}
+    if(new URLSearchParams(location.search).get('warband')==='1'){
+      this.registry.set('runConfig',{character:new URLSearchParams(location.search).get('commander')||'zhaoyun'});
+      this.registry.set('loadBattle',true);this.registry.set('pendingWarlord','WarbandDrillScene');
+    }
     const lean=this.lean=LEAN_BOOT&&!this.registry.get('loadBattle')&&!this.registry.get('battleReady');
     // 加载画面：水墨底 + 一行字 + 细金线进度（ui/LoadScreen）；开机叫「正在进入乱世」，进关叫「整军出征」
     this.bootFailed=[];loadScreen.show(this.registry.get('loadBattle')&&!this.registry.get('battleReady')?'整军出征':'正在进入乱世');
@@ -106,6 +128,7 @@ export class BootScene extends Phaser.Scene {
     // 黄巾长枪兵 v5：128 帧、行走 / 刺击同一比例（tools/prepare-yellow-spear.mjs）
     for(const key of ['spear-walk-v5','spear-attack-v5'])this.load.spritesheet(`yellow_${key}`,`assets/processed/yellow/${key}.png`,{frameWidth:128,frameHeight:128});
     for(const key of ['swordsman-walk-v4','swordsman-attack-v4','shield-walk-v4','shield-attack-v4','spear-walk-v2'])this.load.spritesheet(`yellow_${key}`,`assets/processed/yellow/${key}.png`,{frameWidth:96,frameHeight:96});
+    if (artStyle() === 'v2' && !this.textures.exists(INFANTRY_DEATH.key)) this.load.image(INFANTRY_DEATH.key, INFANTRY_DEATH.file);
     if(!this.textures.exists(FIREPIT_ART.key))this.load.spritesheet(FIREPIT_ART.key,FIREPIT_ART.file,{frameWidth:FIREPIT_ART.cell,frameHeight:FIREPIT_ART.cell}); // 篝火燃烧 8 帧（战场石圈篝火也用）
     for(const [key,file] of [['brazier_burning','brazier_burning-v4.png'],['brazier_breaking','brazier_breaking-v4.png'],['ground_fire','ground_fire-v4.png']] as const)this.load.spritesheet(key,`assets/processed/yellow/${file}`,{frameWidth:444,frameHeight:444});
     for(let i=1;i<=3;i++)this.load.image(`yellow_ground_${i}`,`assets/processed/yellow/ground-${i}.png`);
@@ -132,6 +155,7 @@ export class BootScene extends Phaser.Scene {
     // 第一章通关剧情「中山商旅 · 献马」专属插画（缺图时剧情卷轴退回 rest_camp 横幅）
     this.load.image('story_merchant_horse','assets/story/merchant_horse.webp');
     this.load.image('legion_halberdier_action','assets/processed/legion/halberdier-attack-v1.png');
+    loadV2TroopSheets(this, ['legion_guardian_action', 'legion_rider_action']);
     this.load.image('art_fx','assets/processed/overhaul/combat-fx-mobile.png');
     this.load.image('art_props', 'assets/processed/overhaul/battlefield-props-mobile.png');
     this.load.image('art_panel', 'assets/processed/overhaul/bronze-panel-mobile.png');
@@ -281,6 +305,13 @@ export class BootScene extends Phaser.Scene {
     this.load.image('item_quiver', 'assets/processed/item_quiver.png');
 
     this.load.image('arrow', 'assets/processed/enemy_arrow.png');
+    loadFieldPaint(this);
+    this.load.image('vignette', 'assets/battle-paint/vignette.png');
+    this.load.image('shadow', 'assets/battle-paint/shadow.png');
+    this.load.image('mount_walk_base', 'assets/horses-v2/generic_walk.png');
+    this.load.spritesheet('fortune_capture_cord', 'assets/battle-paint/fortune-cord.png', {frameWidth: 144, frameHeight: 144, endFrame: 16});
+    for(const key of ['bolt','war_flag','flame','blade','orb'])this.load.image(key,'assets/battle-paint/'+key+'.png');
+    this.load.image('spark','assets/battle-paint/spark.png');
     this.load.image('ui_card', 'assets/processed/ui_card.png');
     this.load.image('ui_panel', 'assets/processed/ui_panel.png');
     this.load.image('ui_button', 'assets/processed/ui_button.png');
@@ -381,6 +412,7 @@ export class BootScene extends Phaser.Scene {
     for (const key of ['hero_walk_sheet', ...Object.keys(HERO_ACTION_FILES).map(k => k.replace(/_actions$/, '_walk_sheet'))]) rotateV2StandFrames(this, key);
     // 人物画风 v2：兵种图集按 v2 格子重切帧（旧的 96 / 128×112 切法会切错）
     applyV2TroopFrames(this);
+    registerInfantryDeathFrames(this);
     // 拖刀图切帧：行走 4×4（下 / 左 / 右 / 上），上撩 1 行 4 帧（'0'..'3'）
     for (const key of Object.keys(DRAG_ART_FILES)) {
       if (!this.textures.exists(key)) continue;

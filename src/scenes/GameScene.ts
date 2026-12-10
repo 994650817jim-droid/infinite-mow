@@ -1,7 +1,12 @@
+import type {StrikeContact} from '../systems/StrikeContact';
+import { isEnglish } from '../i18n/language';
+import {FIELD_PAINT,fieldPaintFor} from '../ui/FieldPaint';
 import { BOSS_CLEAR, pickWithdraw, withdrawXp } from '../data/bossClear';
 import { BOSS_STALL, GRANT_FULL, enrageMul, enrageStacks, killGrant, rageTint, stallFor, type KillGrant } from '../data/bossStall';
 import { FRONTLINE, frontlineBreather, frontlineStage } from '../data/frontline';
 import { EnemyFormations } from '../systems/EnemyFormations';
+import { WarbandEnemies } from '../systems/WarbandEnemies';
+import { WarbandStrikes, bowReleasePoint, sweepDrillArrow } from '../systems/WarbandStrikes';
 import {SIDE_STAGE_KEY,sideRoute,type SideRouteId} from '../data/sideRoutes';
 import { safeWorldPoint } from '../ui/SafeLabel';
 import { addMythicBossNameplate, type MythicNameplateStyle } from '../ui/MythicBossNameplate';
@@ -49,7 +54,7 @@ import {SURRENDER,surrenderDef} from '../data/surrender';
 import {honoredIds,markSurrender,surrenderedIds,surrenderLive} from '../systems/SurrenderStore';
 import { StoryDirector, campTalkStrip, setStoryFlag, storyBark, castBark, type StoryCtx } from '../systems/Story';
 import { warnCircle, TELEGRAPH_CLASSIC, groundCracks, windupFlash } from '../ui/Telegraph';
-import { HINT_MOCK, SHOW_OWN_RANGE_FX, groundScar, keyOutline } from '../ui/HintStyle';
+import { HINT_MOCK, SHOW_OWN_RANGE_FX, allyLabelFits, groundScar, keyOutline } from '../ui/HintStyle';
 import { warnFx } from '../ui/WarnFx';
 import {applyCitySpecialties} from '../systems/CityBonuses';
 import {cityIncomeLine} from '../world/WorldStore';
@@ -108,14 +113,14 @@ import { BattlefieldDetails } from '../systems/BattlefieldDetails';
 import { WAR, warText, ensureWarTextures } from '../ui/WarStyle';
 import { LQ, lqButton, lqDivider, lqHitBox, lqImageButton, lqPanel, lqSheet, lqSkin, type LqState } from '../ui/LacquerKit';
 import { chapterUnlocked, isChapterTestRun, recordChapterVictory } from '../systems/ChapterProgress';
-import { BALANCE, BATTLE_ZOOM_DESKTOP, COLORS, DEPTH, FONT, GAME_HEIGHT, GAME_WIDTH, HEADING_FONT, IS_DESKTOP, RENDER_SCALE, TITLE_FONT, actorDepth, screenPoint } from '../config';
+import { BALANCE, BATTLE_ZOOM_DESKTOP, COLORS, DEPTH, FONT, GAME_HEIGHT, GAME_WIDTH, HEADING_FONT, IS_DESKTOP, RENDER_SCALE, TITLE_FONT, actorDepth, pointerInJoystickArea, screenPoint } from '../config';
 import {upgradeCardTexture,inkUpgradeCardTexture,inkPlate,homeCommand,inkSkin} from '../ui/HomeCommand';
 import { RESULT_GOLD, RESULT_IVORY, RESULT_STROKE, buildRewardView, parseHeroLine, playResultAnims, wan, type ResultAnim } from '../ui/ResultRewards';
 import { loadBagArt } from '../ui/ItemQuality';
 import { bagBundle, type BagBundle } from '../ui/BagBundleButton';
 import { HeroStatusFrame } from '../ui/HeroStatusFrame';
 import { BossHud } from '../ui/BossHud';
-import type { EnemyDef } from '../data/enemies';
+import { ENEMY_DEFS, type EnemyDef } from '../data/enemies';
 import { WEAPON_META, weaponName, buildUpgradeOptions, canOfferRejuvenation } from '../data/upgrades';
 import { waveIndexAt } from '../data/waves';
 import { getChapter, getBattleChapter, chapterBossTime, type ChapterDef } from '../data/chapters';
@@ -131,6 +136,7 @@ import { PassiveHud } from '../ui/PassiveHud';
 import { PassiveShout } from '../ui/PassiveShout';
 import { EnemyMovement } from '../systems/EnemyMovement';
 import { Legion } from '../systems/Legion';
+import { SquadCommandHud, squadCampaign } from '../ui/SquadCommandHud';
 import { LegionUI } from '../ui/LegionUI';
 import { CoinFly, COIN_ART } from '../ui/CoinFly';
 import { Reinforcements } from '../systems/Reinforcements';
@@ -150,7 +156,11 @@ import { StarMapUI } from '../ui/StarMapUI';
 import { vigorHp } from '../data/attributes';
 import { CHAPTER_INDEX, PHASES, PHASE_BARKS, buildPhasePlan, phasedPace, planLen, stageLieutenant, withPhases, type PhaseKind, type PhasePlan, type StagePhase } from '../data/stagePhases';
 import { StagePhaseRunner } from '../systems/StagePhases';
-import { BattleFortunes } from '../systems/BattleFortunes';
+import { BattleFortunes, type CourierOrder } from '../systems/BattleFortunes';
+import { WuchaoProgress, wuchaoEnabled } from '../data/wuchaoProgress';
+import { INTEL_DRAFT, intelOptions, intelRandom, resolveIntel, sortieSeed, storedIntel, type SortieIntel } from '../data/campaignIntel';
+import { rememberSortieIntel } from '../systems/BattleSnapshot';
+import {intelDetail} from '../ui/SortieIntelDetail';
 import { BattleHeal } from '../systems/BattleHeal';
 import { CH1_TRIAL_ID, CH1V6, ch1TrialOn } from '../data/ch1Trial';
 import { CoinRoller, coinDropsOn, coinKindOf } from '../data/coinDrops';
@@ -161,7 +171,7 @@ import { TentEdgeHints, registerTents, tentMarks, type TentCtx } from '../system
 import type { CampTier } from '../data/campSiege';
 import { GATE_SPAWN, isRangedSpawn } from '../data/gateSpawn';
 import { CampSiege } from '../systems/CampSiege';
-import { FORTUNE, FORTUNE_EVENT, rollFortuneBuffs, type FortuneEventKind } from '../data/fortunes';
+import { FORTUNE_BUFFS, FORTUNE, FORTUNE_EVENT, rollFortuneBuffs, type FortuneEventKind } from '../data/fortunes';
 import { applyStageBuff, clearStageBuffs } from '../systems/StageBuffs';
 import { BOUNTIES, GAMBLES, JINNANG, NEW_CARDS, chestCharmCard, drawNewCards, type BountyId, type GambleId, type JinnangId } from '../systems/LevelCards';
 import { rollCharm } from '../data/items';
@@ -236,6 +246,7 @@ import {BossChest,playBossFall,type ChestLoot} from '../systems/BossChest';
 import {preloadBossDeath} from '../systems/BossDeathArt';
 import {ItemBagUI} from '../ui/ItemBagUI';
 import { enemyArrowTexture } from '../systems/ArrowPalette';
+import {HEAVY_ARROW,arrowEntry,crossedFoes} from '../rules/borrowedArrow';
 import { EnemyTraits } from '../systems/EnemyTraits';
 import { LuoyangCamps } from '../systems/LuoyangCamps';
 import { EnemyFlowField, type FlowBox } from '../systems/EnemyFlowField';
@@ -250,6 +261,15 @@ const HERO_FX_TONE: Record<string, { alpha: number; ms: number }> = {
 import { HIT_FEEL, BOSS_FEEL, WEAPON_HIT_TYPE } from '../data/hitFeel';
 import { GEM_FX } from '../data/gemFx';
 import { heroAttributeExtra } from '../data/heroMechanics';
+import { wuchaoLineOpen } from '../data/wuchaoField';
+import { GamePickDeck } from '../systems/GamePickDeck';
+import { MainBuildVariants, primaryVariantDamage } from '../systems/MainBuildVariants';
+import { legalVariantTarget, type RootAttack, type VariantHitContext } from '../systems/SchoolVariantCombat';
+import { VariantHud } from '../ui/VariantHud';
+import { respecOptions,respecPick } from '../systems/Respec';
+import { CampaignJournal } from '../data/campaignJournal';
+import { openCampaignJournal } from '../ui/CampaignJournalPanel';
+import { ordinaryVariantCampaign } from '../data/mainRogueliteScope';
 import { BuildState } from '../data/builds';
 import { WEAPON_OVER, branchById, branchesFor, branchStatus, fitBranch, BRANCH_FIT, type WeaponBranch } from '../data/weaponBranches';
 import { openBranchPanel } from '../ui/BranchPickPanel';
@@ -278,6 +298,7 @@ interface Gem {
 }
 
 interface DmgFx {
+  targetLife?:number;
   crit: boolean;
   /** 伤害数字样式（2026-11-17 用户：「造成伤害字体也改优化一下」）：普通 / 暴击 / 技艺法术 / 首领 / 治疗 / 部曲随行 */
   kind: DmgKind;
@@ -328,6 +349,7 @@ interface ChasingBoss {enemy:Enemy;life:number;stage:number;name:string;battle:Y
 type Mode = 'none' | 'map' | 'levelup' | 'pause' | 'attributes' | 'result' | 'recruit' | 'aid' | 'rest' | 'bossloot' | 'parley' | 'story' | 'branch';
 
 export class GameScene extends Phaser.Scene {
+  private squadHud?: SquadCommandHud;
   protected player!: Player;
   protected joystick!: Joystick;
   protected potionCaption?: Phaser.GameObjects.Text;
@@ -648,6 +670,129 @@ export class GameScene extends Phaser.Scene {
   formationFx?:FormationFx;
   /** 敌方军阵（systems/EnemyFormations）。 */
   enemyForms?:EnemyFormations;
+  protected warbandEnemies: WarbandEnemies | null = null;
+  private warbandStrikes?: WarbandStrikes;
+  private readonly fieldTags = new Map<string, Phaser.GameObjects.Text>();
+  private readonly fieldStandards = new Map<string, Phaser.GameObjects.Image>();
+  private fieldApproach?: number;
+
+  private markFieldBand(id: string, title: string, at?: Enemy): void {
+    let tag = this.fieldTags.get(id);
+    let flag = this.fieldStandards.get(id);
+    if (!at) { tag?.setVisible(false); flag?.setVisible(false); return; }
+    // The drill teaches camp names. In campaign combat the officer carries the camp flag.
+    if (this.warbandDrill && !tag) {
+      tag = this.add.text(at.x, at.y, title, { fontFamily: FONT, fontSize: '13px', color: '#fff1cf',
+        backgroundColor: id === 'shield' ? '#812e2a' : '#75501b', padding: { x: 5, y: 2 }, resolution: 2 })
+        .setOrigin(.5, 1).setDepth(DEPTH.fx + 1).setName('warband-enemy-' + id);
+      this.fieldTags.set(id, tag);
+    }
+    if(tag){
+      if (tag.text !== title) tag.setText(title);
+      tag.setPosition(at.x, at.y - at.radius - 26).setVisible(true);
+    }
+    if (!this.warbandDrill && this.warbandEnemies?.ownership(at)?.commander && this.textures.exists('env_props')) {
+      if (!flag) {
+        const faction = this.sceneFaction() ?? envConfigFor(this.scene.key,this.chapter.id)?.faction ?? 1;
+        flag = this.add.image(at.x,at.y,'env_props',4+(faction >= 0 && faction <= 3 ? faction : 1))
+          .setDisplaySize(31,36).setOrigin(.5,1).setName('field-standard-'+id);
+        this.fieldStandards.set(id,flag);
+      }
+      flag.setPosition(at.x-at.radius*.95,at.y-at.radius*.7).setDepth(at.sprite.depth-.02).setVisible(true);
+    } else flag?.setVisible(false);
+  }
+
+  protected clearFieldWarbands(): void {
+    if (this.warbandDrill) return;
+    this.events.off('shutdown', this.clearFieldWarbands, this);
+    this.warbandEnemies = null;
+    this.fieldApproach = undefined;
+    for (const tag of this.fieldTags.values()) tag.destroy();
+    this.fieldTags.clear();
+    for (const flag of this.fieldStandards.values()) flag.destroy();
+    this.fieldStandards.clear();
+  }
+
+  private fieldCommands() {
+    if (!this.warbandEnemies) {
+      this.warbandEnemies = new WarbandEnemies({
+        staggerBowEntry: this.legion.campaignRankMarch,
+        nearWall: (x,y,narrow) => this.legion.navigation.nearWall(x,y,narrow),
+        route: (e,p) => this.legion.navigation.steer(-e.spawnId,e.x,e.y,p.x,p.y,e.radius,this.combatNow),
+        mark: (id,title,at) => this.markFieldBand(id,title,at),
+      });
+      this.events.once('shutdown', this.clearFieldWarbands, this);
+    }
+    return this.warbandEnemies;
+  }
+
+  private fieldCamp(kind: Enemy['kind']) {
+    if (kind === 'archer') return 'archer';
+    if (kind === 'shield' || kind === 'infantry') return 'shield';
+  }
+
+  /** Only regular wave spawns may join. Scenario guards, supplies and boss escorts have their own orders. */
+  protected enrollFieldSoldier(e: Enemy): void {
+    const camp = this.fieldCamp(e.kind);
+    if (!camp || !e.active || e.isSupplySlot || e.def.behavior || e.def.variant || e.controlImmune) return;
+    const bands = this.fieldCommands(), opening = bands.formalOpening(camp);
+    if (opening) bands.addFormalMember(camp,e,opening === 'commander');
+  }
+
+  protected enrollBossGuard(boss: Enemy, guard: Enemy): void {
+    if (!boss.active || !guard.active || !this.fieldCamp(guard.kind) || guard.isSupplySlot ||
+        guard.controlImmune || guard.def.behavior || guard.def.variant) return;
+    this.fieldCommands().attachFormalEscort(boss,guard);
+  }
+
+  protected spawnFieldWaveUnit(kind: Enemy['kind']): Enemy | null {
+    const formal = !this.warbandDrill &&
+      (this.scene.key === 'GauntletGameScene' || this.stageChapter() !== null);
+    return this.spawnAroundPlayer(kind,false,formal && !!this.fieldCamp(kind));
+  }
+
+  protected spawnRegularAt(kind: Enemy['kind'], x: number, y: number, force: boolean, fieldWave: boolean): Enemy | null {
+    const e = this.spawnEnemy(kind,x,y,undefined,force);
+    if (e && fieldWave) {
+      if (!this.boss?.active) this.enrollFieldSoldier(e);
+      else if (!this.dual?.owns(this.boss) && !this.dzLubu?.holdsDongzhuo) this.enrollBossGuard(this.boss,e);
+    }
+    return e;
+  }
+
+  protected startWarbandEnemies(origin: { x: number; y: number } = this.player, drillSize:5|20=5): void {
+    if (!this.warbandDrill || this.warbandEnemies) return;
+    this.warbandStrikes = new WarbandStrikes();
+    this.legion.managedEnemyContact = e => !!this.warbandEnemies?.owns(e);
+    this.warbandEnemies = new WarbandEnemies({
+      spawn: (kind, x, y, id, commander) => {
+        const base = ENEMY_DEFS[kind];
+        const hp = commander ? (kind === 'elite' ? 160 : 125) : kind === 'shield' ? 60 : 40;
+        // Paired march/attack sheets. The generic enemy officer and infantry only have walk art.
+        const skin = kind === 'archer' ? undefined : kind === 'elite' ? 'spear' : kind === 'shield' ? 'shield' : 'swordsman';
+        const art = skin === 'spear' ? {
+          walkVisual: {texture:'yellow_spear-walk-v5',scale:.63,groundY:123/128,matched:true},attackVisual:'yellow_spear-attack-v5'
+        } : skin ? {
+          walkVisual:{texture:'yellow_'+skin+'-walk-v4',scale:.62,groundY:88/96},attackVisual:'yellow_'+skin+'-attack-v4'
+        } : {};
+        const def = { ...base, ...art, hp, damage: commander ? 7 : 4, xp: commander ? 8 : 2,
+          speed: commander ? 52 : base.speed, tint: id === 'shield' ? 0xffc9b8 : 0xffdf92 };
+        const e = this.spawnEnemy(kind, x, y, 1, true, def);
+        if (e && commander) e.setSizeMul(1.2);
+        if(e && drillSize===20)e.shadow.setDisplaySize(e.radius*2.25,e.radius*.82).setAlpha(.64);
+        return e;
+      },
+      nearWall: (x, y, narrow) => this.legion.navigation.nearWall(x, y, narrow),
+      route: (e, p) => this.legion.navigation.steer(-e.spawnId, e.x, e.y, p.x, p.y, e.radius, this.combatNow),
+      mark: (id,title,at) => this.markFieldBand(id,title,at),
+    }, origin, drillSize);
+    this.events.once('shutdown', () => {
+      for (const tag of this.fieldTags.values()) tag.destroy();
+      this.fieldTags.clear();
+      this.warbandEnemies = null;
+      this.warbandStrikes = undefined;
+    });
+  }
   private buffProgress(id:string,now:number):BuffProgress|null{
     if(id==='formation')return this.formationRt?.progress(now)??null;
     if(id.startsWith('awakening_'))return this.synergy?.progress(id,now)??null;
@@ -664,25 +809,18 @@ export class GameScene extends Phaser.Scene {
   }
   /** 饮血佩：本命命中回复伤害 5%，每秒（战斗时间）最多回复最大生命 3%。 */
   private bloodWindow=-1;private bloodHealed=0;
-  /**
-   * 站立蓄势提示（百步穿杨）。2026-11-16 试玩反馈「技能范围提示太丑」：不再画 5 段蓄势环，
-   * 只在满势时脚下泛起一圈很淡的金光（叠加混合、缓慢明暗）。旧画法见 git 历史，需要时可直接恢复。
-   */
+  /** 百步穿杨满势时脚下出现金色笔圈；开启详细射程提示时，五支箭羽依次亮起。 */
   private drawAimIndicator():void{
-    if(SHOW_RANGE_RINGS){this.drawAimRing();return;}
-    const g=this.aimIndicator,sec=this.player.growth.stationarySeconds,full=this.player.growth.masteries.steady_aim>0&&sec>=4.99&&this.player.alive;
-    g.clear().setVisible(full);if(!full)return;
-    const x=this.player.x,y=this.player.y+19,pulse=.14+.08*Math.sin(this.combatNow/260);
-    g.setBlendMode(Phaser.BlendModes.ADD).fillStyle(0xffd66b,pulse).fillEllipse(x,y,70,24).fillStyle(0xfff2c0,pulse*.9).fillEllipse(x,y,38,13);
-  }
-  /** 旧的 5 段站立蓄势环（?rings=1 对比用）。 */
-  private drawAimRing():void{
-    const g=this.aimIndicator,sec=this.player.growth.stationarySeconds,on=this.player.growth.masteries.steady_aim>0&&sec>.05&&this.player.alive;
-    g.clear().setVisible(on);if(!on)return;
-    const x=this.player.x,y=this.player.y+19,rx=30,ry=11,full=sec>=4.99,arc=(a0:number,a1:number)=>{g.beginPath();for(let a=a0;a<=a1+.001;a+=Math.PI/36){const px=x+Math.cos(a)*rx,py=y+Math.sin(a)*ry;if(a===a0)g.moveTo(px,py);else g.lineTo(px,py);}g.strokePath();};
-    const seg=Math.PI*2/5,gap=.12;
-    for(let i=0;i<5;i++){const a0=-Math.PI/2+i*seg+gap/2,fill=Phaser.Math.Clamp(sec-i,0,1);g.lineStyle(3,0x18251e,.45);arc(a0,a0+seg-gap);if(fill>0){g.lineStyle(full?3.5:2.5,full?0xffe08a:0xe0c070,full?1:.55+.4*fill);arc(a0,a0+(seg-gap)*fill);}}
-    if(full){const pulse=.35+.3*Math.sin(this.combatNow/160);g.lineStyle(5,0xffd66b,pulse);g.strokeEllipse(x,y,rx*2+10,ry*2+6);}
+    const sec = this.player.growth.stationarySeconds, full = sec >= 4.99;
+    this.aimIndicator.clear();
+    if (!this.player.alive || !this.player.growth.masteries.steady_aim || !(SHOW_RANGE_RINGS ? sec > .05 : full)) return;
+    const paint = fieldPaintFor(this.aimIndicator), x = this.player.x, y = this.player.y + 19;
+    if (full) paint.stamp('ring', x, y, 70, 24, 0, .36 + .12 * Math.sin(this.combatNow / 260), 0xffdf91);
+    if (SHOW_RANGE_RINGS) for (let i = 0; i < 5; i++) {
+      const a = -Math.PI / 2 + i * Math.PI * 2 / 5, fill = Phaser.Math.Clamp(sec - i, 0, 1);
+      paint.stamp('arrow', x + 30 * Math.cos(a), y + 11 * Math.sin(a), 15, 5,
+        Math.atan2(11 * Math.cos(a), -30 * Math.sin(a)), .2 + .8 * fill, 0xffdf91);
+    }
   }
   private bloodJadeHeal(damage:number,time:number):void{
     if(this.bloodWindow<0||time<this.bloodWindow||time-this.bloodWindow>=1000){this.bloodWindow=time;this.bloodHealed=0;}
@@ -736,8 +874,72 @@ export class GameScene extends Phaser.Scene {
   storyDir!: StoryDirector;
   protected over = false;
   protected victory = false;
+  private refundWaiting=0;
+  private refundRetryAt=0;
+  private get refundNode():boolean{return this.campaignPicks?.node?.startsWith('整军/')===true;}
   protected pendingLevels = 0;
   protected upgradeOptions: UpgradeOption[] = [];
+  private journal?:CampaignJournal;
+  private journalButton?:Phaser.GameObjects.Text;
+  private showCampaignJournal():void {
+    if(this.journal)openCampaignJournal(this,this.journal.pages(this.legion,this.victory));
+  }
+  buildVariants?: MainBuildVariants;
+  private variantHud?: VariantHud;
+  private variantChest=false;
+  protected campaignPicks?: GamePickDeck;
+  private fortuneDraw=0;
+  private variantStep?:{x:number;y:number;dx:number;dy:number};
+  /** A single opt-in main-campaign slice. Scene subclasses enter after campaign restoration. */
+  protected enableBuildVariants():void{
+    const b=this.player.growth.build;b.variantsEnabled=true;
+    if(this.buildVariants?.build===b)return;
+    this.campaignPicks=new GamePickDeck(this.sortieIntel?.seed ?? crypto.getRandomValues(new Uint32Array(1))[0]);
+    this.fortuneDraw=0;
+    const run=this.buildVariants=new MainBuildVariants(b,{
+      now:()=>this.combatNow,live:()=>!this.over&&this.mode==='none'&&this.player.alive&&!this.cutscene?.active,
+      origin:()=>({x:this.player.x,y:this.player.y}),heading:()=>this.player.heading,weaponBase:()=>this.weaponHit(),
+      armyMultiplier:()=>this.player.growth.allyDamageMultiplier(),nearby:(x,y,r)=>this.grid.query(x,y,r),
+      blocked:(x,y,r)=>this.flowBoxes().some(b=>x>b.left-r&&x<b.right+r&&y>b.top-r&&y<b.bottom+r)||!!this.flowExtra()?.(x,y,r)
+        || this.grid.query(x,y,r+95).some(e=>e.active&&e.def.behavior==='wall'&&Math.hypot(e.x-x,e.y-y)<r+e.radius),
+      sight:()=>{
+        // Capture the live navigation footprints once for this salvo. Closed gates and destroyed props stay in sync.
+        const boxes=this.flowBoxes(), extra=this.flowExtra(),walls=this.enemies.filter(e=>e.active&&e.def.behavior==='wall'&&!e.isSupplySlot);
+        return (a,b)=>{
+          if(!wuchaoLineOpen(a,b,boxes))return false;
+          const dx=b.x-a.x,dy=b.y-a.y,sq=dx*dx+dy*dy;
+          for(const w of walls){const k=sq?Math.max(0,Math.min(1,((w.x-a.x)*dx+(w.y-a.y)*dy)/sq)):0;if(Math.hypot(a.x+k*dx-w.x,a.y+k*dy-w.y)<=w.radius)return false;}
+          if(extra){const n=Math.ceil(Math.sqrt(sq)/8);for(let i=1;i<=n;i++)if(extra(a.x+dx*i/n,a.y+dy*i/n,2))return false;}
+          return true;
+        };
+      },
+      impact:(e,d,src)=>this.hitEnemy(e,d,this.combatNow,src.startsWith('fire_')?'fire':src==='engine'||src.startsWith('bow_')?'arrow':'melee',src==='engine',false,src),
+      chargeBonus:e=>{if((e.kind==='elite'||e.kind==='boss')&&this.buildCombat.combo('take_general')){this.buildCombat.noteCombo('take_general');return .5;}return 0;},
+      pierced:e=>this.buildCombat.isSundered(e,this.combatNow)&&this.buildCombat.combo('pierce_combo'),
+      comboStep:e=>this.buildCombat.combo('chaos_strike')&&this.controlBuild?.isControlled(e,this.combatNow)?2:1,
+      rideRelease:(e,raw)=>this.buildCombat.releaseCharge(e,raw,this.combatNow),
+      clearFire:id=>{this.martialFields.clearOwner(id);this.buildCombat.discardNapalm(id);},
+      recallFire:()=>this.martialFields.recall(),ownedFire:id=>this.martialFields.owned(id),
+      fireReady:()=>this.buildCombat.fireReady(),bulwark:at=>this.buildCombat.bulwark(at),
+      slow:enemies=>this.controlBuild?.slowGroup(enemies,.25,1000,this.combatNow),
+      notice:t=>this.showGrowthNotice(t),ray:(a,z,s,n)=>this.variantHud?.ray(a,z,s,n),
+      cue:(id,at)=>{this.variantHud?.cue(id,at);this.sfx.play('variant_'+id);}
+    });
+    this.player.variantGuard=(damage,src)=>run.schools.guard(damage,src);
+    this.buildCombat.variantCharge=()=>run.schools.charge();
+    this.variantHud=new VariantHud(this,run,()=>this.player,()=>this.combatNow);
+    this.events.once('shutdown',()=>{this.variantHud?.destroy();this.variantHud=undefined;this.buildVariants=undefined;this.campaignPicks=undefined;this.variantChest=false;b.variantsEnabled=false;});
+  }
+  private primaryWeaponHit(e:Enemy,raw:number,now:number,source:'melee'|'arrow'|'fire',derived?:'secondary',contact?:StrikeContact,root?:RootAttack){
+    if(!this.buildVariants)return this.hitEnemy(e,raw,now,source,false,true,undefined,undefined,contact);
+    const hit=primaryVariantDamage(this.buildVariants,e,raw,derived,()=>this.orderedTent()??this.objective?.lockedTarget(this.player.x,this.player.y,360));
+    const school=root&&!derived&&legalVariantTarget(e)?this.buildVariants.schools:undefined;
+    const at=school?{x:e.x,y:e.y}:undefined;
+    const receipt=school?{killed:false}:undefined;
+    const ok=this.hitEnemy(e,hit*(1+(root&&school?school.meleeBonus(root,e):0)),now,source,false,true,undefined,receipt,contact);
+    if(ok&&root&&school&&at)school.hit(root,e,raw,at,this.orderedTent()??this.objective?.lockedTarget(this.player.x,this.player.y,360),receipt?.killed);
+    return ok;
+  }
 
   protected levelPanel!: Phaser.GameObjects.Container;
   protected cardViews: CardView[] = [];
@@ -747,6 +949,9 @@ export class GameScene extends Phaser.Scene {
   protected legionUI!: LegionUI;
   protected reinforcements!: Reinforcements;
   protected freeRecruit = false;
+  private activeRecruitWave = 0;
+  /** 追击张梁时错过的第一波支援，结算 1-1 后按原波次补领。 */
+  private pursuitRecruitWave: number | null = null;
   protected resting = false;
   /** 本关已播放过“入营”水墨过场（每关一次；场景重开即重置）。 */
   private restIntroPlayed = false;
@@ -801,7 +1006,8 @@ export class GameScene extends Phaser.Scene {
   private separateAllies(dt:number):void{
     const out=this.sepBodies;out.length=0;const P=this.player;
     if(P?.alive)out.push({id:0,x:P.x,y:P.y,r:P.radius,fixed:true,move:()=>{}});
-    for(const u of this.allies)if(u.active)out.push({id:u.id,get x(){return u.x;},get y(){return u.y;},r:u.radius,move:(dx,dy)=>u.push(dx,dy)});
+    for(const u of this.allies)if(u.active)out.push({id:u.id,get x(){return u.x;},get y(){return u.y;},r:u.radius,
+      move:this.warbandDrill && u.warbandOwner==='player'?(dx,dy)=>this.legion.separateWarbandBody(u,dx,dy):(dx,dy)=>u.push(dx,dy)});
     this.followers?.bodies(out,1_000_000);this.allyPush?.bodies(out,2_000_000);this.reinforce?.bodies(out,3_000_000);
     if(out.length>1)this.allySep.resolve(out,dt);
   }
@@ -839,8 +1045,40 @@ export class GameScene extends Phaser.Scene {
   protected waveBannerShown = false;
   /** 主线关五段（wave-progression-redesign.md）：本关的段落计划 / 段内事件 / 顶部战况线；不套用的战斗为 null。 */
   protected phasePlan: PhasePlan | null = null;
+  protected sortieIntel: SortieIntel | null = null;
+  protected fieldCourier(_accept: (p:{x:number;y:number}) => boolean): CourierOrder|null { return null; }
+  private loadSortieIntel(): void {
+    this.sortieIntel = null;
+    if (this.hardMode || this.encounterPreview || this.registry.get('hardChapter') === this.hardKey() ||
+      !['GameScene','ThirdGameScene','GuanduGameScene','ChibiGameScene','JingnanGameScene','ShuGameScene','HanzhongGameScene','XiangfanGameScene','YilingGameScene','NanzhengGameScene','BeifaGameScene'].includes(this.scene.key) ||
+      this.scene.key === 'GameScene' && this.runConfig.encounter) return;
+    const arc=this.hardKey(), stage=this.hardStage(), key=this.stableRewardKey();
+    if (!isChapterTestRun() && (!key || stageCleared(key))) return;
+    const draft=this.registry.get(INTEL_DRAFT) as SortieIntel|undefined;
+    const raw=draft?.arc===arc && draft.stage===stage ? draft : storedIntel();
+    const intel=resolveIntel(arc,stage,raw,sortieSeed);
+    if (!intel) return;
+    if(raw?.arc===arc && raw.stage===stage && raw.id!==intel.id)console.warn('军情方案未知，恢复本关默认军情',arc,stage,raw.id,intel.id);
+    const injected = import.meta.env.DEV && isChapterTestRun() ? new URLSearchParams(location.search).get('intelSeed') : null;
+    if (injected && /^\d{1,10}$/.test(injected)) intel.seed=Number(injected)>>>0;
+    this.sortieIntel=intel;
+    rememberSortieIntel(intel);
+    if (raw === draft) this.registry.remove(INTEL_DRAFT);
+    this.events.emit('campaign-decision', '战前军情 · '+intelOptions(arc,stage).find(o=>o.id===intel.id)!.name);
+  }
   private phasedFor: ChapterDef | null = null;
   protected phaseRunner: StagePhaseRunner | null = null;
+  private wuchao: WuchaoProgress | null = null;
+  protected get wuchaoActive(): boolean { return this.wuchao !== null; }
+  protected get wuchaoDeputyDown(): boolean { return this.wuchao?.deputyDown ?? false; }
+  protected wuchaoFacilityDown(kind: 'camp' | 'depot'): void { this.wuchao?.facilityDown(kind); }
+  protected wuchaoCourierOrder(): CourierOrder | null { return null; }
+  protected wuchaoObjectiveFault(reason: string): void {
+    if (!this.wuchao || this.wuchao.depotFault) return;
+    this.wuchao.depotFault = true;
+    console.warn('[Wuchao] Objective unavailable at battle second', this.elapsed, reason);
+    this.showGrowthNotice('粮仓失联 · 依原军令接战');
+  }
   protected battleTrack: BattleTrack | null = null;
   /** 战场机缘（P2）：关内事件、待弹的机缘三选一、本关已拿的增益次数。 */
   protected fortunes: BattleFortunes | null = null;
@@ -852,6 +1090,7 @@ export class GameScene extends Phaser.Scene {
   private jinnang: JinnangId | null = null; private jinnangButton?: Phaser.GameObjects.Container;
   /** P4b 新卡的本关状态：乘胜追击、赌命、悬赏、连环计、草船借箭、首领宝箱信物、本关免费换一批。 */
   private momentum = { on: false, kills: 0, stacks: 0 }; private gambles = new Set<GambleId>();
+  private bountyClosed = new Set<BountyId>();
   private bounties: Partial<Record<BountyId, { elites?: number }>> = {}; private chain = { until: 0, set: new Map<Enemy, number>(), sharing: false };
   private arrows = { until: 0, absorbed: 0 }; private chestPick = false; private freeReroll = true;
   /** 兵器专职分支的战斗效果（本命武器选了分支才有）。 */
@@ -888,9 +1127,10 @@ export class GameScene extends Phaser.Scene {
   constructor(key='GameScene') {
     super(key);
   }
+  protected get warbandDrill():boolean { return false; }
 
   preload():void {
-    if(this.scene.key==='GauntletGameScene')return;
+    if(this.scene.key==='GauntletGameScene'||this.warbandDrill)return;
     // Treat the rollback checkpoint as a load dependency, so no combat can write progress
     // while another tab finishes a wallet transaction that started before this battle.
     const label=this.scene.key;
@@ -912,10 +1152,8 @@ export class GameScene extends Phaser.Scene {
   readonly stable = { ownedHorses, grantHorse };
   create(): void {
     // 中途退出不算：进关先记下存档，告捷 / 战败才丢掉（systems/BattleSnapshot.ts）
-    // Keep ground telegraphs readable even on the first frame of a hit flash.
-    this.cameras.main.flashEffect.alpha = 0.20;
     // Transferring the army continues the same writer into the next scene's preload.
-    if(this.scene.key!=='GauntletGameScene')this.events.once('shutdown',()=>{
+    if(this.scene.key!=='GauntletGameScene'&&!this.warbandDrill)this.events.once('shutdown',()=>{
       releaseCampWriter(this.registry.has('campaignTransfer'));
     });
     stopMenuMusic();
@@ -949,7 +1187,7 @@ export class GameScene extends Phaser.Scene {
     this.cameras.main.setRoundPixels(true);
 
     // 第二章（汜水关 / 洛阳）：地面 v2 关中黄土碎石（环境互动第一批 ④），缺图退回原来的红褐地面
-    const terrainKey = scenery==='xingyang'?'xingyang_ground':this.chapter.stage ? this.chapter.ground : this.textures.exists('ground_v2_guanzhong') ? 'ground_v2_guanzhong' : 'ground_overhaul_hulao';
+    const terrainKey = this.warbandDrill ? this.chapter.ground : scenery==='xingyang'?'xingyang_ground':this.chapter.stage ? this.chapter.ground : this.textures.exists('ground_v2_guanzhong') ? 'ground_v2_guanzhong' : 'ground_overhaul_hulao';
     const groundKey = this.textures.exists(terrainKey) ? terrainKey : this.textures.exists('ground_ai') ? 'ground_ai' : 'ground';
     architecturalSurface(this,envConfigFor(this.scene.key,this.chapter.id)?.faction??1);
     const surface=terrainSurface(this,groundKey,groundKey.startsWith('ground_overhaul')||groundKey.startsWith('yellow_ground')?1:.5);
@@ -973,18 +1211,34 @@ export class GameScene extends Phaser.Scene {
     this.applyRunConfig(this.runConfig);
     this.worldCampaign=!preview&&!isChapterTestRun()&&this.registry.get('worldCampaign')===true;
     this.hardMode=!preview&&this.registry.get('hardChapter')===this.hardKey()&&(chapterState(this.hardKey() as TimelineChapterId,loadWorldState())==='cleared'||isChapterTestRun());
+    this.loadSortieIntel();
+    if (this.sortieIntel?.id==='wuchao' || (import.meta.env.DEV && wuchaoEnabled(import.meta.env.DEV, new URLSearchParams(location.search).get('wuchao'),
+      this.scene.key, Number(this.registry.get('guanduStage')), this.hardMode || this.encounterPreview || this.registry.get('hardChapter') === 'guandu', isChapterTestRun()))) {
+      this.wuchao = new WuchaoProgress(buildPhasePlan('guandu', 3, this.chapter.waves, this.chapter.bossName));
+    }
     if(this.hardMode){const tag=this.add.text(GAME_WIDTH/2,GAME_HEIGHT*.3,'乱世难度 · 敌军更强',{fontFamily:FONT,fontSize:'26px',color:'#ffb08a',stroke:'#1b0805',strokeThickness:5,resolution:2}).setOrigin(.5).setScrollFactor(0).setDepth(DEPTH.overlay).setName('hard-mode-tag');this.tweens.add({targets:tag,alpha:0,delay:2400,duration:700,onComplete:()=>tag.destroy()});}
     this.expeditionId=this.worldCampaign?beginExpedition(this.chapter.id,this.chapter.stage??this.chapter.westStage):'';
     this.weaponHost = this.createWeaponHost();
-    this.martialFields = new MartialFields(this.weaponHost);
+    this.martialFields = new MartialFields(this.weaponHost,(e,d,owner)=>this.hitEnemy(e,d,this.combatNow,'fire',false,false,owner));
     this.aimIndicator=this.add.graphics().setDepth(DEPTH.enemy-.6).setName('aim-indicator');
     // 新存档开局无兵，第一波后招募；已开放主城的出征另应用军营与后备。
     this.allies = [];
     this.legion = new Legion(this, this.allies, this.player);
+    const hardSortie = this.hardMode || this.registry.get('hardChapter') === this.hardKey();
+    this.legion.squadsEnabled = squadCampaign(this.scene.key, hardSortie, this.encounterPreview);
+    this.updateArrowShieldScope();
+    this.legion.formation.compactDefault = this.legion.squadsEnabled || this.scene.key==='GauntletGameScene';
+    this.legion.squadShapesEnabled = this.legion.squadsEnabled && this.scene.key === 'GuanduGameScene' && this.hardStage() === 2;
+    this.legion.targetCover = e=>this.supplies?.footprintOf(e);
+    this.legion.squadPostOpen = (x,y) => !this.arena || this.arena.inside(x,y,14);
+    this.legion.squadLineClear = (x,y,tx,ty) => this.enemyFlow.lineClear(x,y,tx,ty);
+    this.legion.squadReachable = (x,y) => (!this.arena || this.arena.inside(x,y,10))
+      && (!this.enemyFlow.active || Number.isFinite(this.enemyFlow.pathLength(x,y)));
     // 我方绕障（用户试玩「关于我自己的兵也会被围栏卡住」）：部曲接敌兵绕障导航（以主将为终点），去阵位 / 目标被挡时绕路、阵位压墙挪到可走点、掉队卡住淡入归队
     this.legion.flowRoute=(x,y,tx,ty)=>this.enemyFlow.route(x,y,tx,ty);this.legion.freeAt=(x,y)=>this.enemyFlow.free(x,y);
     // 兜底换位不让玩家看见（用户「为什么我感觉我自己的兵有时候在瞬移」）：屏外直接换、屏内淡出 → 换位 → 尘土淡入（systems/AllyRejoin）
-    this.allyRejoin=new AllyRejoin(this);this.legion.relocate=(u,x,y)=>{this.allyRejoin.move(u,u.view?.sprite,u,{x,y},()=>u.setPosition(x,y));};
+    this.allyRejoin=new AllyRejoin(this);
+    this.legion.relocate=(u,x,y,apply)=>{this.allyRejoin.move(u,u.view?.sprite,u,{x,y},apply);};
     this.legion.onDeath = (_u, now) => { if (this.runConfig.character !== 'mengde') return; this.player.passive.onAllyDeath(now); this.player.heal(this.player.maxHp * (MENGDE.healPct + MENGDE.wangmei * this.player.growth.masteries.wangmei)); }; // 曹操「奸雄」
     this.legion.onHurt = (u, now) => { if (Math.hypot(u.x - this.player.x, u.y - this.player.y) <= TAISHICI.allyR) this.player.passive.onAllyHurt(now); }; // 太史慈「信义」
     this.legion.attackSound = kind => { const k = TROOP_ATTACK_SFX[kind]; if (k) this.sfx.play(k); };
@@ -1067,8 +1321,8 @@ export class GameScene extends Phaser.Scene {
     if (carriedState) {
       restoreCampaign(carriedState, this.player, this.legion);
       const ownId=getCharacter(this.runConfig.character).startWeapon;
-      const ownLevel=this.player.weapons.find(weapon=>weapon.id===ownId)?.level??1;
-      this.player.weapons=[{id:ownId,level:ownLevel,cooldownLeft:0}];
+      const own=this.player.weapons.find(weapon=>weapon.id===ownId);
+      this.player.weapons=[own?{...own,cooldownLeft:0}:{id:ownId,level:1,cooldownLeft:0}];
       // restoreCampaign 换了新的 RunGrowth：兵装加成、遗珍效果要重新读入（以前同章连打会丢）
       this.player.growth.gear=this.campaignGear();this.relics?.setSpecials(this.player.growth.gear.specials,this.combatNow);this.syncRelicShips();
     }
@@ -1133,7 +1387,7 @@ export class GameScene extends Phaser.Scene {
     this.buildCombat.onFx=(st,x,y,sz)=>buildVfx(this).emit(st,x,y,this.combatNow,sz,0,420);
     this.buildCombat.onShock=(x,y,r)=>buildVfx(this).emit('pure_charge',x,y-6,this.combatNow,r*2,0,320,true);
     this.buildCombat.dot=()=>this.player.growth.dotBonus(); // 星图「余烬」（开关关着 = ×1、+0 秒）
-    this.buildCombat.onNapalm=(x,y,r,dmg,lv)=>{this.martialFields.add(x,y,r,dmg,3000+this.player.growth.dotBonus().extraMs,lv);this.spawnFlameFx(x,y,r);};
+    this.buildCombat.onNapalm=(x,y,r,dmg,lv,owner)=>{this.martialFields.add(x,y,r,dmg,(owner==='fire_bulwark'?15000:3000)+this.player.growth.dotBonus().extraMs,lv,false,owner);this.spawnFlameFx(x,y,r);};
     this.buildCombat.onNapalmThrow=(sx,sy,x,y,ms)=>{throwPot(this,{x0:sx,y0:sy,x1:x,y1:y,ms,now:()=>this.combatNow});}; // 火油罐：出手 → 抛物线飞行 → 落地碎裂（落地起火由 BuildCombat 在同一时刻触发）
     // 合击（data/schoolCombos.ts）：第一次触发打横幅；烈马脚下火；冲势打出 / 眩晕交给 SchoolSynergy（声东击西、铁骑冲阵、十面埋伏）
     this.buildCombat.onCombo=id=>{this.synergy?.note(id);const c=COMBOS.find(x=>x.id===id);if(c)comboFx(this,c.a,c.b,id,this.player.x,this.player.y,this.combatNow);};
@@ -1161,11 +1415,17 @@ export class GameScene extends Phaser.Scene {
     this.buildHud();
     this.buildOverlays();
     if(preview&&encounter==='sishui'&&!this.customChapter())this.add.image(48,180,'huaxiong_portrait').setDisplaySize(42,42).setScrollFactor(0).setDepth(901);
-    this.legionUI = new LegionUI(this, () => { if (this.mode === 'none' && !this.over && !this.legionOrderOverride()) this.legion.cycleOrder(); }, (kind, train) => this.buyTroops(kind, train), () => {
+    this.legionUI = new LegionUI(this, () => { if (this.mode === 'none' && !this.over && !this.legionOrderOverride()) this.cycleSquadStance(); }, (kind, train) => this.buyTroops(kind, train), () => {
       if (this.mode === 'rest') this.departRest();
-      else if (this.mode === 'recruit') { this.recruitedWaves.add(this.waveIndex); this.freeRecruit = false; this.resumePendingChoices(); }
+      else if (this.mode === 'recruit' && this.freeRecruit) this.finishRecruitOffer();
     }, () => this.takeRecruitPotion(), () => canOfferRejuvenation(this.player));
+    if(this.legion.squadsEnabled){
+      this.squadHud=new SquadCommandHud(this,this.legion,()=>this.enemies);
+      this.legionUI.commandMenu=()=>{if(this.mode==='none' && !this.over)this.squadHud?.toggleDrawer();};
+      this.events.once('shutdown',()=>{this.squadHud?.destroy();this.squadHud=undefined;});
+    }
     this.campUI=new CampRestUI(this,this.player,this.legion,()=>this.departRest());
+    this.campUI.intelForCamp=refresh=>this.sortieIntel ? intelDetail(this,this.hardKey(),this.hardStage()+(this.preCamp?0:1),refresh) : null;
     this.setupCoinFly();
     // 行营休整在本关结算之后：买下的兵装直接收入行囊（2026-11-18 用户报「休整买的装备背包没显示」——原先推进已结算的 runLoot，背包看不到、下一关重建时还会丢）。测试 / 调试战斗同结算规则不入行囊。
     this.campUI.onBuyItem=item=>{const debug=this.lootBlocked();if((this.over||this.preCamp)&&!debug)addItems([item]); /* 整军页（还没开打）买的也直接入行囊，不算本局缴获（败退会丢一半） */else this.itemDrops?.runLoot.push(item);};
@@ -1176,6 +1436,7 @@ export class GameScene extends Phaser.Scene {
     this.campUI.onLearnTactic=()=>this.saveRestPoint();
     this.campUI.onHealed=()=>this.saveRestPoint();
     this.campUI.onOpenBag=()=>this.openBattleBag(true);
+    this.campUI.temporaryBuildEffects=()=>this.temporaryBuildEffects();
     // 行营存档点（总制作人第一章试玩 r3：行营招的兵 / 花的粮阵亡续打全丢）：每次重绘（招兵、治疗、买卖、学战法、重整之后）把整份征程构筑写回存档点
     this.campUI.onChanged=()=>this.saveRestPoint();
     this.campUI.pointsHint=()=>this.pointsHint();
@@ -1187,6 +1448,26 @@ export class GameScene extends Phaser.Scene {
       this.resumePendingChoices();
     });
     this.joystick = new Joystick(this);
+    const arcKey = this.hardKey();
+    if (ordinaryVariantCampaign({
+      scene:this.scene.key, arc:arcKey, encounter:this.runConfig.encounter,
+      hard:this.hardMode || this.registry.get('hardChapter') === arcKey,
+      preview:this.encounterPreview, replay:this.campaignReplay, test:isChapterTestRun(),
+    })) {
+      this.enableBuildVariants();
+      this.journal=new CampaignJournal(this.legion.dead);
+      const intel=this.sortieIntel;
+      const opening=intel && intelOptions(intel.arc,intel.stage).find(o=>o.id===intel.id);
+      if(opening)this.journal.add('decision','战前军情 · '+opening.name);
+      const pick=(title:string)=>this.journal?.add('pick',title);
+      const decision=(outcome:string)=>this.journal?.add('decision',outcome);
+      this.events.on('campaign-pick',pick).on('campaign-decision',decision);
+      this.campUI.onReadJournal=()=>this.showCampaignJournal();
+      this.events.once('shutdown',()=>{
+        this.events.off('campaign-pick',pick).off('campaign-decision',decision);
+        this.journal=undefined;
+      });
+    }
     if (IS_DESKTOP) this.joystick.setHidden(true);
     this.bindInput();
     // 手柄 / 键鼠切换时刷新按键提示
@@ -1255,6 +1536,8 @@ export class GameScene extends Phaser.Scene {
   }
 
   protected resetState(): void {
+    this.wuchao = null;
+    this.friendlyShotBlocked = undefined;
     this.phaseRunner?.clear();this.battleTrack?.destroy();this.phaseRunner=null;this.battleTrack=null;this.phasePlan=null;this.phasedFor=null;this.fortunes?.clear();this.fortunes=null;this.fortuneQueue=[];this.fortuneTaken={};this.beaconCalmUntil=0;this.jinnang=null;this.jinnangButton=undefined;this.resetStageCards();this.branchRt?.clear();this.branchRt=null;this.branchFor=null;
     this.relicWaves=[];this.runMerit={elite:0,boss:0};this.picksGiven=0;this.militaryPending=0; // 场景实例会被重复使用：每场重置
     this.firstBossAt=-1;this.bossQuietUntil=0;this.bossClearPending=null;this.killGrant=GRANT_FULL;this.bossRage=0;this.bossRageAnnounced=false;this.settledFrontlineKills=0;this.frontlineNextSettlement=1;this.frontlineVictories.clear();this.frontlineStarts.clear();this.chasingBosses=[];this.enemyFlow.clear();this.bossStuck.clear();this.bossGuard.detours=this.bossGuard.nudges=this.bossGuard.resets=0;this.storyHolds=0;this.deadBossControllers=[];for(const c of this.bossChests)c.clear();this.bossChests=[];this.lootContinue=null;this.relicHits=0;this.relicFireAt=0;this.relicHealAt=0;
@@ -1284,6 +1567,7 @@ export class GameScene extends Phaser.Scene {
     this.tweens.resumeAll();
     this.tweens.timeScale = 1;
     this.pendingRecruit = false;
+    this.activeRecruitWave = 0; this.pursuitRecruitWave = null;
     this.debugMoveActive = false;
     this.debugMove.set(0, 0);
     this.debugChains = [];
@@ -1323,7 +1607,7 @@ export class GameScene extends Phaser.Scene {
     this.mode = 'none';
     this.over = false;
     this.victory = false;
-    this.pendingLevels = 0; this.lastPickAt = -1e9; this.forcePickNow = false; this.pickBatch = 0; this.pickBatchDone = 0;
+    this.refundRetryAt=0;this.refundWaiting=0;this.pendingLevels = 0; this.lastPickAt = -1e9; this.forcePickNow = false; this.pickBatch = 0; this.pickBatchDone = 0;
     this.upgradeOptions = [];
     this.cardViews = [];
     this.relicExpanded = false;
@@ -1337,7 +1621,12 @@ export class GameScene extends Phaser.Scene {
     // activePointers 已在 main.ts 配置；场景重开不再分配全局指针。
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
       this.sfx.unlock();
-      if(this.handleBattlePointer(pointer)){this.clearTentOrder();return;}
+      if(this.mode==='none'&&!this.over&&this.squadHud?.worldTap(pointer))return;
+      const action=this.handleBattlePointer(pointer);
+      if(action){
+        if(action!=='hint')this.clearTentOrder();
+        return;
+      }
       if(this.orderTentAttack(pointer))return;
       this.joystick.handleDown(pointer);
     });
@@ -1368,7 +1657,7 @@ export class GameScene extends Phaser.Scene {
     const hotkeyHost = {
       scene: this as Phaser.Scene, mode: () => this.mode as string, over: () => this.over,
       togglePause: () => this.togglePause(), usePotion: () => this.usePotion(), useJinnang: () => this.useJinnang(),
-      order: () => this.legion.order, interact: () => this.interactOverride(), cycleOrder: () => { if (this.legionOrderOverride()) return; if (mechOpen('squad')) this.legion.cycleOrder(); }, switchFormation: () => this.formationRt?.switch(this.combatNow) ?? false,
+      order: () => this.legion.order, interact: () => this.interactOverride(), cycleOrder: () => { if (this.legionOrderOverride()) return; if (mechOpen('squad')) this.cycleSquadStance(); }, switchFormation: () => this.formationRt?.switch(this.combatNow) ?? false,
       openBag: () => this.openBattleBag(), canAttributes: () => (this.player.growth.unallocated > 0 || starMapOn()) && mechOpen('attributes'), // 星图开着：C 键始终能打开星图
       openAttributes: (from: 'none' | 'pause') => { this.attributeReturn = from; this.renderAttributePanel(); this.setMode('attributes'); },
       openBuild: () => this.openBuildPanel(), chooseUpgrade: (i: number) => { if (this.upgradeCardShown(i)) this.chooseUpgrade(i); }, chooseBranch: (i: number) => this.chooseBranch(i),
@@ -1388,6 +1677,7 @@ export class GameScene extends Phaser.Scene {
     this.tweens.timeScale = timeScale;
     this.anims.globalTimeScale = timeScale;
     this.updateCamera(dt);
+    this.variantHud?.draw(this.mode==='none'&&!this.over&&!this.cutscene?.active);
     this.music.setIntensity(this.boss?.active||this.chasingBosses.some(t=>t.enemy.active&&t.enemy.spawnId===t.life)?1:0);
     if (!this.boss || !this.boss.active) this.music.setDuck(1);
     this.applyPhases();
@@ -1399,24 +1689,33 @@ export class GameScene extends Phaser.Scene {
       const ph = this.phasePlan?.phases[nextWave];
       this.hudTexts.wave.setText(this.chapter.waves.length === 1 ? this.chapter.waves[0].name : `第 ${nextWave + 1}/${this.chapter.waves.length} 波 · ${this.chapter.waves[nextWave].name}`); // 不分波的关（2-3 洛阳）不写「第 1/1 波」
       // 五段关：横幅只写段落故事名（不写「第 x 波」），小字写段落类别
-      if (ph) { if (this.waveBannerShown || nextWave > 0) this.showWaveBanner(ph.name, ph.kind === 'elite' || ph.kind === 'lieutenant' || ph.kind === 'surge', this.phaseCaption(ph.kind)); this.phaseRunner?.enter(nextWave);
+      if (ph) { if (this.waveBannerShown || nextWave > 0) this.showWaveBanner(ph.name, ph.kind === 'elite' || ph.kind === 'lieutenant' || ph.kind === 'surge', ph.caption ?? this.phaseCaption(ph.kind)); this.phaseRunner?.enter(nextWave);
         const bark = PHASE_BARKS[this.hardKey() + '-' + this.hardStage()]?.[ph.kind]; if (bark && nextWave > 0 && storyMode() !== 'off') showBarkCard(this, { side: 'left', name: bark.who, text: bark.text, id: bark.id }); } // 段落台词（data/stagePhases.ts PHASE_BARKS）
       else if (this.waveBannerShown || nextWave > 0) this.showWaveBanner(`第 ${nextWave + 1}/${this.chapter.waves.length} 波 · ${this.chapter.waves[nextWave].name}`);
       this.waveBannerShown = true;
       // Finish a wave before recruiting; the opening wave starts immediately.
       if (nextWave > 0 && this.chapter.recruitWaves.includes(nextWave)) this.scheduleRecruit();
-      if (nextWave > 0) { const ws = this.pickWaves(); this.ensurePicks(ws[Math.min(nextWave, ws.length) - 1]); }
+      if (nextWave > 0 && !this.wuchao) { const ws = this.pickWaves(); this.ensurePicks(ws[Math.min(nextWave, ws.length) - 1]); }
     }
     this.luoyangLt?.update(); // 2-3 营寨守将李傕：名牌 / 血条跟随、倒下结算
     if (this.phasePlan) {
-      this.phaseRunner?.update(); this.battleTrack?.update(this.elapsed, Math.max(0, this.waveIndex), this.bossSpawned, this.chapter.bossName);
+      if (!this.wuchao || this.mode === 'none' && !this.over) this.phaseRunner?.update();
+      this.battleTrack?.update(this.elapsed, Math.max(0, this.waveIndex), this.bossSpawned, this.chapter.bossName);
+      if (this.wuchao && this.mode === 'none' && !this.over && !this.bossSpawned && this.player.alive) {
+        if (this.elapsed >= 6 || this.waveIndex >= 1) this.fortunes?.advanceToSlot('first');
+        if (this.waveIndex >= 1) this.fortunes?.advanceToSlot('second');
+        const ready = this.waveIndex === 2;
+        this.ensurePicks(this.wuchao.pickFloor(this.elapsed), ready);
+        if (ready && this.mode === 'none' && this.pendingLevels > 0) this.forcePickNow = true;
+        if (ready && this.pendingRecruit && this.mode === 'none') this.openRecruit();
+      }
       if (this.mode === 'none' && !this.over) this.fortunes?.update(this.bossSpawned);
       if (this.mode === 'none' && !this.over && this.needBranch()) this.openBranch();
       this.tickMechIntros();
       if (this.fortuneQueue.length && this.mode === 'none' && !this.over && this.player?.alive) this.openFortune(this.fortuneQueue.shift()!);
       this.tickStageCards();
     }
-    if (!this.over && !this.objective && this.elapsed >= chapterBossTime(this.chapter) - 10 && !this.bossWarned) {
+    if (!this.wuchao && !this.over && !this.objective && this.elapsed >= chapterBossTime(this.chapter) - 10 && !this.bossWarned) {
       this.bossWarned = true;
       this.showWaveBanner(`${this.chapter.bossName}即将登场！`, true);
     }
@@ -1465,12 +1764,15 @@ export class GameScene extends Phaser.Scene {
     this.tickBattleMap(delta / 1000);
     if (this.mode !== 'none' || this.over) return;
     // 重整构筑（systems/Respec）退回、休整里没选完的强化：开打后补成三选一（一次转进待选，按原有节奏出）
-    if (this.player.growth.respecPending > 0) { const n = this.player.growth.respecPending; this.player.growth.respecPending = 0; this.pendingLevels += n; this.showGrowthNotice(`重整构筑 · 补选 ${n} 次强化`); }
+    if (this.player.growth.respecPending > this.refundWaiting && this.combatNow>=this.refundRetryAt) { const n = this.player.growth.respecPending-this.refundWaiting; if(this.campaignPicks){this.refundWaiting+=n;this.campaignPicks.enqueue('整军',n);}else this.player.growth.respecPending=0; this.pendingLevels += n; this.showGrowthNotice(`重整构筑 · 补选 ${n} 次强化`); }
     if (this.pendingLevels > 0 && this.pickGapOk()) this.openUpgrade();
 
+    if (this.openPursuitRecruit()) return;
+    if (this.wuchao && this.mode !== 'none') return;
     if(this.frontlineBoss()&&this.boss?.active&&this.firstBossAt>=0&&this.combatNow>=this.firstBossAt+FRONTLINE.bossMs)this.advanceFrontline(); // 战线推进（data/frontline.ts）
     this.elapsed += dt;
     this.combatNow += dt * 1000;
+    this.buildVariants?.update();
     this.hitFeel.endFrame(); this.bossStagger.decay(dt);
     if (this.combatNow >= this.healShowAt) { this.healShowAt = this.combatNow + 400; if (this.healAcc >= 1) { this.spawnDamageText(this.player.x, this.player.y - 56, Math.round(this.healAcc), false, true, 'heal'); this.healAcc = 0; } }
     time = this.combatNow;
@@ -1479,15 +1781,24 @@ export class GameScene extends Phaser.Scene {
     this.updateObstacleLocks(); // 打障碍物：给挡路的 / 身边没敌人时最近的可破坏物件加锁（武器出手前）
     this.relics?.sway(move, this.combatNow);
     const moveX=this.player.x,moveY=this.player.y;
+    // Settle the previous input after postupdate walls, body separation and scripted moves.
+    const step=this.variantStep,schools=this.buildVariants?.schools;
+    if(step&&schools&&time>=this.player.knockedUntil){
+      const dx=moveX-step.x,dy=moveY-step.y;
+      const clip=(actual:number,wanted:number)=>Math.sign(wanted)*Math.max(0,Math.min(Math.abs(wanted),actual*Math.sign(wanted)));
+      if(Math.hypot(dx,dy)<=Math.hypot(step.dx,step.dy)+4)schools.movement(clip(dx,step.dx),clip(dy,step.dy));
+    }
+    this.variantStep=undefined;
     const driven=Math.hypot(move.x,move.y)>.1;
-    this.player.move(dt, driven?move.x:0, driven?move.y:0);
+    this.player.move(dt, driven?move.x:0, driven?move.y:0, this.legion.warbandMarchPace);
+    if(schools&&driven&&time>=this.player.knockedUntil)this.variantStep={x:moveX,y:moveY,dx:this.player.x-moveX,dy:this.player.y-moveY};
 
     this.player.update(time, dt);this.mount?.update(dt,this.combatNow);
 
     if(!this.over){for(const c of this.bossChests)c.update(this.combatNow);this.itemDrops?.update();this.battleHeal?.update(dt,this.bossSpawned);this.campSiege?.update();(this.tentHints??=new TentEdgeHints(this)).update(this.mode!=='none'||this.over);this.relics?.update(this.combatNow);this.relicShips?.update(this.combatNow);}
     this.deathFx?.update(this.combatNow);
     this.supplies?.update(dt,time,this.battlefieldDetails.props,(enemy,damage)=>this.hitEnemy(enemy,damage,time,'fire',false,false),this.allies,(ally,damage,now)=>this.legion.hurt(ally,damage,now));
-    if(!this.envInit&&this.supplies){this.envInit=true;const sf=this.sceneFaction(),cfg0=envConfigFor(this.scene.key,this.chapter.id,(this as unknown as {guanduStage?:number}).guanduStage),cfg=cfg0&&sf!==null&&sf<=3?{...cfg0,faction:sf as Faction}:cfg0;if(cfg){const sup=this.supplies;this.env=new EnvInteractions({scene:this,player:this.player,supplies:sup,enemies:()=>this.enemies,allies:()=>this.allies,hitEnemy:(e,d)=>{this.hitEnemy(e,d,this.combatNow,'fire',false,false);},hurtAlly:(a,d)=>{this.legion.hurt(a,d,this.combatNow);},spawnEnemy:(x,y)=>this.spawnEnemy('infantry',x,y,undefined,true),spawnGem:(x,y,v)=>this.spawnGem(x,y,v),spawnChest:(x,y)=>{this.itemDrops?.spawnChest(x,y);},now:()=>this.combatNow,sfx:k=>this.sfx.play(k)},cfg);this.events.once('shutdown',()=>{this.env?.destroy();this.env=null;});}}
+    if(!this.envInit&&this.supplies){this.envInit=true;const sf=this.sceneFaction(),cfg0=envConfigFor(this.scene.key,this.chapter.id,(this as unknown as {guanduStage?:number}).guanduStage),cfg=cfg0&&sf!==null&&sf<=3?{...cfg0,faction:sf as Faction}:cfg0;if(cfg){const sup=this.supplies;this.env=new EnvInteractions({hurtFieldGear:(x,y,r,d)=>this.buildVariants?.damageArea(x,y,r,d),scene:this,player:this.player,supplies:sup,enemies:()=>this.enemies,allies:()=>this.allies,hitEnemy:(e,d)=>{this.hitEnemy(e,d,this.combatNow,'fire',false,false);},hurtAlly:(a,d)=>{this.legion.hurt(a,d,this.combatNow);},spawnEnemy:(x,y)=>this.spawnEnemy('infantry',x,y,undefined,true),spawnGem:(x,y,v)=>this.spawnGem(x,y,v),spawnChest:(x,y)=>{this.itemDrops?.spawnChest(x,y);},now:()=>this.combatNow,sfx:k=>this.sfx.play(k)},cfg);this.events.once('shutdown',()=>{this.env?.destroy();this.env=null;});}}
     this.env?.update(dt);
     if(this.mode==='none'&&!this.over)this.sishuiPass?.update();
     this.parley?.update(); // 首领招降：残血弹窗 / 再压一压
@@ -1511,7 +1822,7 @@ export class GameScene extends Phaser.Scene {
     this.rebuildGrid();
     if(time>=this.navigationAt){this.navigationAt=time+250;const boxes=[...(this.sishuiObstacles?.footprints??[]),...(this.terrain?(this.terrain.stats.burnt?(this.terrainNav=this.terrain.navBoxes()):this.terrainNav):[])];this.supplies?.appendNavigationBoxes(boxes);this.legion.navigation.setBoxes(boxes);}
     this.legion.setCh1Trial(ch1TrialOn(this.hardKey())); // 第一章试验数值 ch1v6：随军粮、部曲生命
-    this.legion.update(dt, time, this.enemies, this.grid, (enemy, amount) => this.hitEnemy(enemy, amount, this.combatNow, 'melee', true));
+    this.legion.update(dt, time, this.enemies, this.grid, (enemy, amount, contact) => this.hitEnemy(enemy, amount, this.combatNow, 'melee', true, true, undefined, undefined, contact));
     if (this.followers && !this.followers.nav) this.followers.nav = this.allyNav;
     if (this.followers && !this.followers.rejoin) this.followers.rejoin = (f, x, y) => { this.allyRejoin.move(f, f.sprite, f, { x, y }, () => f.place(x, y)); }; // 随行接绕障导航（开局 / 降将来投两处创建，这里统一挂）
     this.followers?.update(dt, this.combatNow);
@@ -1586,6 +1897,10 @@ export class GameScene extends Phaser.Scene {
   /** 场景自定的镜头竖向偏移（守城 v2：主将在城头时往城外让）。 */
   protected cameraBiasY(): number { return 0; }
   /** E / 护阵键的场景覆盖（守城 v2：叫预备队来主将这段）；返回 true 表示已处理。 */
+  private cycleSquadStance(): void {
+    if(this.squadHud)this.squadHud.cycle();else this.legion.cycleOrder();
+    this.hudAcc=1;
+  }
   protected legionOrderOverride(): boolean { return false; }
   /** F（出击键）的场景覆盖（守城 v2：一键 F 推梯 / 滚木 / 泼油 / 修门）；返回 true 表示已处理。 */
   protected interactOverride(): boolean { return false; }
@@ -1731,7 +2046,7 @@ export class GameScene extends Phaser.Scene {
       },
       stageObjective: () => { const o = this.objective; if (!o) return null; const p = o.progress; return {kind: o.o.kind, cur: p.cur, max: p.max, label: o.o.label, target: o.o.kind === 'destroy' ? o.o.target : undefined, limit: o.o.limit, done: o.done, failed: o.failed, points: o.points}; },
       bosses: () => [...(this.dual ? this.dual.alive.map(x => ({key: x.id, name: x.name, e: x.enemy})) : this.boss?.active ? [{key: 'main', name: this.chapter.bossName, e: this.boss}] : []), ...this.dzLubuBoss()],
-      waves: () => this.objective || !this.chapter.waves?.length ? null : {cur: Math.max(1, this.waveIndex + 1), total: this.chapter.waves.length, name: this.chapter.waves[Math.max(0, this.waveIndex)]?.name ?? '', bossAt: chapterBossTime(this.chapter)},
+      waves: () => this.wuchao || this.objective || !this.chapter.waves?.length ? null : {cur: Math.max(1, this.waveIndex + 1), total: this.chapter.waves.length, name: this.chapter.waves[Math.max(0, this.waveIndex)]?.name ?? '', bossAt: chapterBossTime(this.chapter)},
       bossName: () => this.chapter.bossName, bossSpawned: () => this.bossSpawned, bossKilled: () => this.bossKilled,
       bossOutcome: key => this.dual?.entries.find(x => x.id === key)?.done ?? null,
     });
@@ -1809,7 +2124,7 @@ export class GameScene extends Phaser.Scene {
 
   /** 盾碎：碎片效果，换成同章步兵造型（飞熊军等专属造型保留原样）。 */
   protected breakShield(enemy: Enemy): void {
-    this.shieldBars?.shatter(enemy.x, enemy.y); this.sfx.play('hitHeavy');
+    this.shieldBars?.shatter(enemy.x, enemy.y);
     if (enemy.def.variant) { enemy.dropShield(null); return; }
     const base = this.chapter.enemies.infantry, look = this.yellow ? this.yellow.variant(base, this.elapsed) : base;
     enemy.dropShield(enemy.def.walkVisual && !look.walkVisual ? null : look);
@@ -1820,12 +2135,21 @@ export class GameScene extends Phaser.Scene {
     const v = this.cameras.main.worldView, half = v.width > 0 ? Math.hypot(v.width, v.height) / 2 : Math.hypot(GAME_WIDTH, GAME_HEIGHT) / 2, R = BALANCE.spawnRing;
     return half + R.pad + Math.random() * R.jitter;
   }
-  protected spawnAroundPlayer(kind: EnemyDef['kind'], force = false): Enemy | null {
-    const angle = Math.random() * Math.PI * 2;
-    const distance = this.spawnRingDistance();
+  protected spawnAroundPlayer(kind: EnemyDef['kind'], force = false, fieldWave = false): Enemy | null {
+    const roll = Math.random();
+    let angle = roll * Math.PI * 2, distance = this.spawnRingDistance();
+    const camp = fieldWave && !this.boss?.active && this.fieldCamp(kind);
+    if (camp) {
+      const bands = this.fieldCommands(), opening = bands.formalOpening(camp);
+      if (opening) {
+        if (this.fieldApproach === undefined || (opening === 'commander' && bands.summaries().every(b => b.alive === 0))) this.fieldApproach = angle;
+        angle = this.fieldApproach + (roll - .5) * .12 + (camp === 'archer' ? .12 : 0);
+        if (camp === 'archer') distance += 75;
+      }
+    }
     const x = this.player.x + Math.cos(angle) * distance;
     const y = this.player.y + Math.sin(angle) * distance;
-    return this.spawnEnemy(kind, x, y, undefined, force);
+    return this.spawnRegularAt(kind,x,y,force,fieldWave);
   }
 
   /** 收尾：末位首领已倒、没有追兵首领还在、还没结算（总制作人新存档试玩 11-20：1-1 张梁倒下 2 秒后主将被围死，结算成「张梁 已击败 · 阵亡 · 败走」）。 */
@@ -1887,7 +2211,7 @@ export class GameScene extends Phaser.Scene {
         // 配兵表（data/enemyRoster STAGE_MIX / ROSTER_MIX）：新兵种按权重混进来、受占比和同类上限管；底层兵种不配就用本章原刷怪表
         const mix = this.traits?.pick();
         if (mix && 'trait' in mix) { if (this.traits!.spawnSpecial(mix.trait)) continue; }
-        if (!this.spawnAroundPlayer(mix && 'base' in mix ? mix.base : this.chapter.pickEnemy(paced))) break;
+        if (!this.spawnFieldWaveUnit(mix && 'base' in mix ? mix.base : this.chapter.pickEnemy(paced))) break;
       }
     }
 
@@ -1901,8 +2225,11 @@ export class GameScene extends Phaser.Scene {
     }
 
     // 首领出阵：开局就登场的关（2-3 洛阳，chapter.bossAtStart）1 秒后；有关卡目标的关等目标完成；否则按时间
-    if (!this.bossSpawned && (this.chapter.bossAtStart ? this.elapsed >= 1 : this.objective ? this.objective.done : this.elapsed >= chapterBossTime(this.chapter)) && this.mode === 'none') {
-      this.spawnBoss();
+    if (!this.bossSpawned && this.mode === 'none') {
+      const ready = this.wuchao
+        ? this.waveIndex === 2 && !this.pendingLevels && !this.pendingRecruit && !this.fortuneQueue.length && this.player.alive
+        : this.chapter.bossAtStart ? this.elapsed >= 1 : this.objective ? this.objective.done : this.elapsed >= chapterBossTime(this.chapter);
+      if (ready) this.spawnBoss();
     }
     void time;
   }
@@ -1913,6 +2240,7 @@ export class GameScene extends Phaser.Scene {
   bossDebug():BossDebug|null{return this.zhangjiao?.debug??this.lubu?.debug??null;}
   protected customChapter():ChapterDef|null{return null;}
   protected customEnemyStep(_enemy:Enemy,_dt:number,_now:number,_target:{x:number;y:number}):boolean{return false;}
+  protected redirectAmbush(_slots: number): number { return 0; }
   protected customBossStep(_enemy:Enemy,_dt:number,_now:number):boolean{return false;}
   /** 会说台词的武将：主将 + 是可玩武将的随从。 */
   protected barkSpeakers(): BarkSpeaker[] {
@@ -1995,6 +2323,7 @@ export class GameScene extends Phaser.Scene {
       this.bossSpawned = false;
       return;
     }
+    this.clearFieldWarbands();
     this.boss = boss;
     this.battleHeal?.bossEntryAid(this.hardKey()+'.'+this.hardStage(), boss); // 首领出场保底回血点（data/battleHeal bossEntry，现只第一章试验数值 ch1v6 的 1-1）
     this.bossClearStage(boss); // 鸣金让道：首领登场时普通小兵往两侧退开撤走一部分（data/bossClear.ts）
@@ -2049,7 +2378,6 @@ export class GameScene extends Phaser.Scene {
       });
     }
     this.sfx.boss();
-    this.cameras.main.flash(320, 120, 40, 30, false);
     // 首领出场：专属锣鼓出场段 + 主题曲（data/bossMusic.ts），并显示名号标题（不暂停战斗）
     const profile = bossProfile(this.chapter.bossName);
     this.music.setBoss(profile);
@@ -2099,13 +2427,19 @@ export class GameScene extends Phaser.Scene {
     this.rebuildGrid();
     // 绕障导航：栅栏 / 营栅 / 城墙 / 地形挡住的近战兵绕到缺口（systems/EnemyFlowField，每 0.3 秒按主将位置重算一次，全场共用）
     this.enemyFlow.update(this.combatNow, player.x, player.y, this.flowBoxes, this.flowExtra());
-    this.enemyMovement.prepare(this.enemies, this.grid, this.legion.grid, player.x, player.y, dt, this.combatNow, this.enemyFlow);
+    this.warbandEnemies?.update(dt, player, this.allies);
+    this.enemyMovement.prepare(this.enemies, this.grid, this.legion.grid, player.x, player.y, dt, this.combatNow, this.enemyFlow, this.warbandEnemies);
     this.traits?.update(this.combatNow); // 新兵种：落石 / 地火 / 毒箭 / 中毒
     this.luoyangCamps?.update(dt); // 2-3 营寨：警觉 / 援兵
     for (const enemy of this.enemies) {
       if (!enemy.active) continue;
       enemy.updateVisual(time);
       if(enemy.isSupplySlot)continue;
+      if(enemy.kind==='shield'){
+        const owner=this.warbandEnemies?.ownership(enemy);
+        const member=!!owner && !owner.commander;
+        enemy.setFormationShield(member,this.warbandEnemies?.shieldHeading(enemy)??null,this.combatNow);
+      }
       enemy.frameStartX = enemy.x;
       enemy.frameStartY = enemy.y;
       if (!enemy.controlImmune && enemy.stunUntil > time) { enemy.moveVx = enemy.moveVy = enemy.intentDx = enemy.intentDy = 0; continue; }
@@ -2145,7 +2479,7 @@ export class GameScene extends Phaser.Scene {
       else if(this.traits?.step(enemy,dt,this.combatNow,target)){} // 新兵种机制（重装 / 治疗 / 投掷 / 纵火 / 毒箭 / 弓骑）
       else if(this.customEnemyStep(enemy,dt,this.combatNow,target)){}
       else if (this.xiliang?.handleEnemy(enemy,dt,this.combatNow)) {}
-      else if (this.yellow?.handleEnemy(enemy,dt,this.combatNow,target)) {
+      else if ((!this.warbandDrill || !this.warbandEnemies?.owns(enemy)) && this.yellow?.handleEnemy(enemy,dt,this.combatNow,target)) {
         // Stage-specific spear, earth caster, shield and temporary elite behaviors.
       } else if (enemy.kind === 'archer') {
         if (dist > 230) {
@@ -2155,23 +2489,25 @@ export class GameScene extends Phaser.Scene {
         } else if (this.crowdSteering) {
           this.advanceEnemy(enemy, 0, 0, dt);
         }
-        if (enemy.shootCd <= 0 && dist < 460 && enemy.attackUntil <= this.combatNow) {
-          enemy.shootCd = 2.4;
+        if (enemy.shootCd <= 0 && dist < 460 && enemy.attackUntil <= this.combatNow && (this.warbandEnemies?.canShoot(enemy,dist) ?? true)) {
+          enemy.shootCd = this.warbandEnemies?.shotInterval(enemy) ?? 2.4;
           const ax = Math.abs(nx);
           const ay = Math.abs(ny);
           const dir = ax > ay ? (nx < 0 ? 'left' : 'right') : ny < 0 ? 'up' : 'down';
-          enemy.startAttack(this.combatNow, dir);
-          this.feedback.attack(enemy, Math.atan2(ny, nx), this.combatNow, 360);
-          const spawnId = enemy.spawnId;
-          this.time.delayedCall(180, () => {
+          if (this.warbandStrikes && this.warbandEnemies?.owns(enemy)) {
+            if(this.legion.navigation.clearSegment(enemy.x,enemy.y,target.x,target.y,1) && this.warbandStrikes.begin(enemy,target,this.combatNow))
+              this.feedback.attack(enemy, Math.atan2(ny, nx), this.combatNow, 360);
+          } else {
+            enemy.startAttack(this.combatNow, dir);
+            this.feedback.attack(enemy, Math.atan2(ny, nx), this.combatNow, 360);
+            const spawnId = enemy.spawnId;
+            this.time.delayedCall(180, () => {
             // 只在放箭帧生成箭矢
             if (!enemy.active || enemy.spawnId !== spawnId || this.over) return;
             const p = !this.aimHero(enemy) && enemy.targetAlly?.active && enemy.targetAlly.lifeId === enemy.targetLife ? enemy.targetAlly : this.player;
-            this.sfx.play('enemyArrow');
-            // 箭矢颜色跟射箭的人穿的阵营色走（第二章西凉暗红、袁军土黄、各势力色；黄巾原样），只换颜色
-            this.nextBoltAtHero = p === this.player;
-            this.fireBolt(this.bullets, enemy.x, enemy.y, p.x, p.y, enemy.def.damage*(this.env?.damageMul(enemy)??1)*(this.traits?.damageMul(enemy)??1), 0, false, 210, enemyArrowTexture(this, enemy.sprite.texture.key));
-          });
+            this.fireEnemyArrow(enemy,p,p===this.player);
+            });
+          }
         }
       } else if (enemy.kind === 'cavalry') {
         const now = this.combatNow;
@@ -2184,8 +2520,8 @@ export class GameScene extends Phaser.Scene {
           const hitDist = Math.hypot(player.x - enemy.x, player.y - enemy.y);
           if (!enemy.chargeHit && hitDist < player.radius + enemy.radius + 8) {
             enemy.chargeHit = true;
-          this.feedback.attack(enemy, Math.atan2(enemy.chargeVy, enemy.chargeVx), now);
-            if (player.takeDamage(18, now)) this.cameras.main.flash(120, 180, 40, 40, false);
+            this.feedback.attack(enemy, Math.atan2(enemy.chargeVy, enemy.chargeVx), now);
+            player.takeDamage(18, now);
             // 中等击退
             this.player.sprite.x += nx * 36;
             this.player.sprite.y += ny * 36;
@@ -2241,6 +2577,38 @@ export class GameScene extends Phaser.Scene {
       enemy.intentDx = enemy.x - enemy.frameStartX;
       enemy.intentDy = enemy.y - enemy.frameStartY;
     }
+  }
+
+  private updateArrowShieldScope():void {
+    const campaign=this.legion.squadsEnabled && !this.runConfig.encounter && !this.warbandDrill;
+    const enabled=campaign || this.warbandDrill;
+    if(this.legion.arrowShieldGuard && !enabled){
+      for(const soldier of this.legion.units)soldier.setShieldGuard(null,this.combatNow);
+    }
+    this.legion.arrowShieldGuard=enabled;
+    this.legion.campaignRankMarch=campaign;
+  }
+
+  protected fireEnemyArrow(enemy:Enemy,target:{x:number;y:number;radius?:number},atHero:boolean,release?:{x:number;y:number;finalLift:number}):Bolt|undefined {
+    const guarded=this.legion.arrowShieldGuard && enemy.kind==='archer';
+    const targetLift=release?.finalLift??(guarded?(target.radius??this.player.radius)*.7:0);
+    const aimY=release?target.y:target.y-targetLift;
+    let from:{x:number;y:number}=release??enemy;
+    if(guarded && !release){
+      enemy.updateAttackVisual(this.combatNow);
+      from=bowReleasePoint(enemy);
+      if(!this.legion.navigation.clearSegment(enemy.x,enemy.y,from.x,enemy.y,1))return;
+    }
+    this.sfx.play('enemyArrow');
+    this.nextBoltAtHero=atHero;
+    const bolt=this.fireBolt(this.bullets,from.x,from.y,target.x,aimY,enemy.def.damage*(this.env?.damageMul(enemy)??1)*(this.traits?.damageMul(enemy)??1),0,false,210,enemyArrowTexture(this,enemy.sprite.texture.key));
+    this.nextBoltAtHero=false;
+    if((guarded || release) && bolt){
+      const lift=enemy.y-from.y, travel=Math.max(1,Math.hypot(target.x-from.x,aimY-from.y));
+      bolt.drillFlight={lift,finalLift:targetLift,slope:(targetLift-lift)/travel,guardFaces:guarded};
+      bolt.img.setOrigin(1,.5);
+    }
+    return bolt;
   }
 
   protected advanceEnemy(enemy: Enemy, nx: number, ny: number, dt: number): void {
@@ -2333,22 +2701,48 @@ export class GameScene extends Phaser.Scene {
         enemy.y > view.y - margin &&
         enemy.y < view.bottom + margin;
       if (onScreen) enemy.updateWalk(dt, enemy.x - enemy.frameStartX, enemy.y - enemy.frameStartY);
+      if(enemy.formationShieldMember)enemy.drawFormationShield();
     }
   }
 
   protected applyContactDamage(): void {
     const player = this.player;
+    this.warbandStrikes?.tick(this.combatNow,{
+      turned:e=>player.passive.isTurned(e,this.combatNow)||this.followerPassives.some(fp=>fp.isTurned(e,this.combatNow)),
+      clear:(a,b)=>this.legion.navigation.clearSegment(a.x,a.y,b.x,b.y,1),
+      shoot:(e,t,aim)=>{
+        e.updateAttackVisual(this.combatNow);
+        const from=bowReleasePoint(e), lift=e.y-from.y, finalLift=t.radius*.7;
+        if(!this.legion.navigation.clearSegment(e.x,e.y,from.x,from.y+lift,1))return;
+        this.fireEnemyArrow(e,aim,t===player,{...from,finalLift});
+      },
+      hit:(e,t)=>{
+        if('lifeId' in t)this.legion.hurt(t,e.def.damage,this.combatNow,{x:e.x,y:e.y,normal:true});
+        else t.takeDamage(e.def.damage*(this.env?.damageMul(e)??1)*(this.traits?.damageMul(e)??1),this.combatNow,{x:e.x,y:e.y,kind:'normal'});
+      },
+    });
     for (const enemy of this.enemies) {
       if (!enemy.active || (enemy.def.behavior==='wall'||enemy.isSupplySlot) || enemy.contactCd > 0) continue;
       if (enemy === this.boss && this.lubu && this.lubu.state !== 'approach') continue;
       if (player.passive.isTurned(enemy, this.combatNow) || this.followerPassives.some(fp => fp.isTurned(enemy, this.combatNow))) continue; // 倒戈中的敌人不撞主将（含随行貂蝉魅惑的）
+      if(this.warbandStrikes && this.warbandEnemies?.owns(enemy)){
+        if(enemy.kind==='archer'||enemy.attackUntil>this.combatNow||enemy.stunUntil>this.combatNow||enemy.routUntil>this.combatNow)continue;
+        const contact=(t:Player|Ally)=>Math.hypot(t.x-enemy.x,t.y-enemy.y)<t.radius+enemy.radius+5 &&
+          this.legion.navigation.clearSegment(enemy.x,enemy.y,t.x,t.y,1);
+        const chosen=enemy.targetAlly, target=chosen?.active && chosen.lifeId===enemy.targetLife && contact(chosen)?chosen:
+          contact(player)?player:this.legion.grid.query(enemy.x,enemy.y,enemy.radius+30,this.legionBulletScratch).find(u=>u.active&&contact(u));
+        if(target&&this.warbandStrikes.begin(enemy,target,this.combatNow)){
+          enemy.contactCd=1;
+          this.feedback.attack(enemy,Math.atan2(target.y-enemy.y,target.x-enemy.x),this.combatNow,360);
+        }
+        continue;
+      }
       const dist = Math.hypot(player.x - enemy.x, player.y - enemy.y);
       if (dist < player.radius + enemy.radius + 2) {
         enemy.contactCd = 1.0;
+        enemy.showContactPose(this.combatNow, player.x-enemy.x, player.y-enemy.y);
         this.feedback.attack(enemy, Math.atan2(player.y - enemy.y, player.x - enemy.x), this.combatNow);
-        if (player.takeDamage(enemy.def.damage*(this.env?.damageMul(enemy)??1)*(this.traits?.damageMul(enemy)??1), this.combatNow)) {
-          this.cameras.main.flash(90, 180, 40, 40, false);
-        }
+        player.takeDamage(enemy.def.damage*(this.env?.damageMul(enemy)??1)*(this.traits?.damageMul(enemy)??1), this.combatNow,{x:enemy.x,y:enemy.y,kind:enemy.kind==='boss'?'boss':'normal'});
       }
     }
     if (!this.player.alive) this.finish(false, 'death');
@@ -2379,29 +2773,30 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  /** 张角施法前的轻量提示：弹幕=金色圆环，召唤=红橙四方火花。 */
+  /** 张角弹幕蓄势用金色符光，召唤时四簇火焰从脚下向外扩散。 */
   protected bossCastFx(kind: 'volley' | 'summon'): void {
     if (!this.boss || !this.boss.active) return;
     this.sfx.play(kind === 'volley' ? 'bossVolley' : 'bossSummon');
     const b = this.boss;
     if (kind === 'volley') {
-      const ring = this.add.circle(b.x, b.y + 18, 14).setStrokeStyle(3, 0xffd166, 0.95).setDepth(DEPTH.fx).setVisible(!HINT_MOCK);
-      this.tweens.add({ targets: ring, scale: 2.6, alpha: 0, duration: 300, onComplete: () => ring.destroy() });
-      const glow = this.add.circle(b.x, b.y - 26, 9, 0xffe9a8, 0.95).setDepth(DEPTH.fx);
-      this.tweens.add({ targets: glow, scale: 2.2, alpha: 0, duration: 300, onComplete: () => glow.destroy() });
+      if (!HINT_MOCK) {
+        const ring = this.add.image(b.x, b.y + 18, FIELD_PAINT, 'ring').setDisplaySize(28, 28).setTint(0xffd166).setDepth(DEPTH.fx);
+        this.tweens.add({ targets: ring, displayWidth: 73, displayHeight: 73, alpha: 0, duration: 300, onComplete: () => ring.destroy() });
+      }
+      const glow = this.add.image(b.x, b.y - 26, FIELD_PAINT, 'star').setDisplaySize(18, 18).setTint(0xffe9a8).setDepth(DEPTH.fx);
+      this.tweens.add({ targets: glow, displayWidth: 40, displayHeight: 40, alpha: 0, duration: 300, onComplete: () => glow.destroy() });
       return;
     }
     // 召唤预警：四个红橙火花从脚下向外扩散，形状与弹幕明显不同
     for (let i = 0; i < 4; i += 1) {
       const a = (Math.PI * 2 * i) / 4 + Math.PI / 4;
-      const spark = this.add
-        .circle(b.x + Math.cos(a) * 14, b.y + 18 + Math.sin(a) * 14, 4, 0xff5222, 0.95)
-        .setDepth(DEPTH.fx);
+      const spark = this.add.image(b.x + Math.cos(a) * 14, b.y + 18 + Math.sin(a) * 14, FIELD_PAINT, 'fire')
+        .setDisplaySize(11, 14).setDepth(DEPTH.fx);
       this.tweens.add({
         targets: spark,
         x: b.x + Math.cos(a) * 42,
         y: b.y + 18 + Math.sin(a) * 42,
-        scale: 1.4,
+        displayWidth: 15, displayHeight: 20,
         alpha: 0,
         duration: 350,
         onComplete: () => spark.destroy(),
@@ -2458,7 +2853,7 @@ export class GameScene extends Phaser.Scene {
       this.bossPhase2 = true;
       this.bossShield = 300; // 50% 血量触发一次 300 护盾
       this.boss.sprite.setTint(0xff8866);
-      this.cameras.main.flash(200, 90, 200, 255, false);
+      this.drawBossShield();
       this.sfx.play('bossSummon');
     }
   }
@@ -2471,10 +2866,7 @@ export class GameScene extends Phaser.Scene {
     if (!this.boss || this.bossShield <= 0) return;
     const pulse = Math.sin(this.combatNow * 0.006) * 2;
     const r = this.boss.radius + 10 + pulse;
-    gfx.lineStyle(3, 0x66d9ff, 0.85);
-    gfx.strokeCircle(this.boss.x, this.boss.y, r);
-    gfx.lineStyle(1.5, 0xbbeeff, 0.5);
-    gfx.strokeCircle(this.boss.x, this.boss.y, r + 4);
+    fieldPaintFor(gfx).stamp('shield',this.boss.x,this.boss.y-r*.6,r*.9,r,0,.88,0xd6e8ef);
   }
 
   protected startBossUltimate(now: number): void {
@@ -2519,10 +2911,7 @@ export class GameScene extends Phaser.Scene {
       const t = 1 - Math.max(0, this.bossUltAt - now) / 800;
       // 低调预警（默认）：蓄雷不画同心圆，改为首领身上闪光（?telegraph=1 恢复）
       if (TELEGRAPH_CLASSIC) {
-      gfx.lineStyle(3, 0xcc88ff, 0.5 + t * 0.4);
-      gfx.strokeCircle(this.boss.x, this.boss.y, 20 + t * 46);
-      gfx.lineStyle(2, 0xfff2a8, 0.7);
-      gfx.strokeCircle(this.boss.x, this.boss.y, 12 + t * 26);
+        fieldPaintFor(gfx).stamp('star',this.boss.x,this.boss.y-34,24+t*36,24+t*36,0,.55+t*.4);
       } else windupFlash(this.boss, now);
       if (now >= this.bossUltAt) this.beginBossUltRound(now);
       return;
@@ -2545,28 +2934,20 @@ export class GameScene extends Phaser.Scene {
         for (const pt of this.bossUltPoints) {
           // 多道雷电（有雷劈序列帧时用图，不再画线）
           const boltArt = !TELEGRAPH_CLASSIC && HINT_MOCK === 'c' && warnFx(this).impact('lightning', pt.x, pt.y, 72);
-          if (!boltArt) for (let k = -1; k <= 1; k += 1) {
-            const ox = pt.x + k * 16;
-            gfx.lineStyle(k === 0 ? 6 : 3, 0xfff2a8, 1);
-            gfx.beginPath();
-            gfx.moveTo(ox, pt.y - 180);
-            gfx.lineTo(ox + 8, pt.y - 120);
-            gfx.lineTo(ox - 6, pt.y - 70);
-            gfx.lineTo(ox, pt.y);
-            gfx.strokePath();
-          }
-          if (TELEGRAPH_CLASSIC) { gfx.lineStyle(4, 0xcc88ff, 0.9); gfx.strokeCircle(pt.x, pt.y, 72); } else groundCracks(gfx, pt.x, pt.y, 72, 1, 0, Math.PI * 2, 0, true);
+          if(!boltArt)fieldPaintFor(gfx).stamp('lightning',pt.x,pt.y-88,77,176);
+          groundCracks(gfx,pt.x,pt.y,72,1,0,Math.PI*2,0,true);
           this.legion.hurtArea(pt.x, pt.y, 72, 16, now);
           // 冲击波（旧样式）；新样式只在落点扬尘裂纹
-          if (TELEGRAPH_CLASSIC) { const ring = this.add.circle(pt.x, pt.y, 20).setStrokeStyle(4, 0xd8b8ff, 0.95).setDepth(DEPTH.fx + 2);
-          this.tweens.add({ targets: ring, scale: 4.2, alpha: 0, duration: 420, onComplete: () => ring.destroy() }); }
+          if(TELEGRAPH_CLASSIC){
+            const ring=this.add.image(pt.x,pt.y,FIELD_PAINT,'spin').setDisplaySize(42,42).setDepth(DEPTH.fx+2);
+            this.tweens.add({targets:ring,displayWidth:144,displayHeight:144,alpha:0,duration:420,onComplete:()=>ring.destroy()});
+          }
           if (Math.hypot(this.player.x - pt.x, this.player.y - pt.y) < 72) hit = true;
         }
         if (hit && this.bossUltHits < 2) {
           this.bossUltHits += 1;
           this.player.takeDamage(16, now);
           this.cameras.main.shake(160, 0.006);
-          this.cameras.main.flash(120, 220, 220, 120, false);
         }
         this.sfx.play('bossSummon');
       }
@@ -2601,16 +2982,17 @@ export class GameScene extends Phaser.Scene {
   /** 中途离开战斗（撤退 / 返回主菜单共用，同一条回滚路径）：放弃远征；本关新获得的回滚（BattleSnapshot），回滚了就整页重载到 bootTo（不填则按启动规则进主页）。 */
   protected leaveBattle(target:string,bootTo:string|null):void{this.abandonRun();this.registry.remove('campaignTransfer');if(this.scene.key!=='GauntletGameScene' && rollbackBattle()){if(bootTo)try{sessionStorage.setItem(BOOT_TO_KEY,bootTo);}catch{/* 存储不可用：重载后回主页 */}reloadGame();return;}this.scene.start(target);}
   protected abandonRun():void{if(this.worldCampaign&&!this.over)abandonExpedition(this.expeditionId,this.allies.filter(a=>a.active&&a.reserveSoldier).map(a=>a.kind));}
-  protected handleBattlePointer(_pointer:Phaser.Input.Pointer):boolean{return false;}
-  private tentOrder?: { enemy: Enemy; life: number; label: Phaser.GameObjects.Text; hp: number };
+  /** A range hint consumes the tap but leaves the player's current attack order intact. */
+  protected handleBattlePointer(_pointer:Phaser.Input.Pointer):boolean|'hint'{return false;}
+  private tentOrder?: { enemy: Enemy; life: number; label: Phaser.GameObjects.Text; flag: Phaser.GameObjects.Image; hp: number };
   private clearTentOrder(): void {
     this.tentOrder?.label.destroy();
+    this.tentOrder?.flag.destroy();
     this.tentOrder = undefined;
   }
   private orderTentAttack(pointer: Phaser.Input.Pointer): boolean {
     if (this.mode !== 'none' || this.over) return false;
-    const tap = screenPoint(pointer);
-    if (!IS_DESKTOP && tap.x < 180 && tap.y > GAME_HEIGHT - 250) return false;
+    if (pointerInJoystickArea(pointer)) return false;
     if (this.input.hitTestPointer(pointer).some(o => (o as Phaser.GameObjects.Image).scrollFactorX === 0)) return false;
     const world = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
     const candidates = [...(this.env?.tents() ?? []), ...(this.objective?.standing ?? [])];
@@ -2621,7 +3003,8 @@ export class GameScene extends Phaser.Scene {
     const label = this.add.text(tent.x, tent.sprite.getBounds().top + 8, '', {
       fontFamily: FONT, fontSize: '16px', color: '#ffe6a4', stroke: '#312216', strokeThickness: 4,
     }).setOrigin(.5,1).setDepth(80);
-    this.tentOrder = { enemy: tent, life: tent.spawnId, label, hp: -1 };
+    const flag = this.add.image(0, 0, FIELD_PAINT, 'standard').setDisplaySize(15, 22).setOrigin(1, .5).setDepth(label.depth);
+    this.tentOrder = { enemy: tent, life: tent.spawnId, label, flag, hp: -1 };
     this.orderedTent();
     return true;
   }
@@ -2634,7 +3017,11 @@ export class GameScene extends Phaser.Scene {
       return null;
     }
     const hp = Math.ceil(e.hp);
-    if (hp !== order.hp) { order.hp=hp; order.label.setText('▼ 拆营 · '+hp+'/'+e.maxHp); }
+    if (hp !== order.hp) {
+      order.hp = hp;
+      order.label.setText('拆营 · ' + hp + '/' + e.maxHp);
+      order.flag.setPosition(order.label.x - order.label.width / 2 - 3, order.label.y - order.label.height / 2);
+    }
     return e;
   }
 
@@ -2718,8 +3105,19 @@ export class GameScene extends Phaser.Scene {
       get grid() { return scene.grid; }, get add() { return scene.add; }, get time() { return scene.time; },
       get combatNow() { return scene.combatNow; }, get cameras() { return scene.cameras; },
       get sfx() { return scene.sfx; }, get over() { return scene.over; },
+      commander: true,
+      spearFootprint: e=>scene.supplies?.footprintOf(e),
+      get spearBlocked() { return scene.friendlyShotBlocked; },
       get spearShots() { return scene.spearShots; }, get bolts() { return scene.bolts; },
-      hitEnemy: (...args) => scene.hitEnemy(...args),
+      beginAttack(){
+        if(!scene.buildVariants||!scene.player.growth.build.activeVariants().length)return this;
+        const root=scene.buildVariants.schools.root();
+        const cast:WeaponHost=Object.create(this);
+        cast.hitEnemy=(e,d,n,s,k,contact)=>scene.primaryWeaponHit(e,d,n,s,k,contact,root);
+        cast.fireBolt=(...args)=>scene.fireBolt(...args,undefined,2.6,root);
+        return cast;
+      },
+      hitEnemy: (...args) => scene.primaryWeaponHit(...args),
       setCritOverride: (crit) => { scene.debugCrit = crit; },
       nearestEnemy: (...args) => scene.nearestEnemy(...args),
       knockEnemy: (e, dx, dy, ms) => scene.knockEnemy(e, dx, dy, ms),
@@ -2857,74 +3255,90 @@ export class GameScene extends Phaser.Scene {
     return mul;
   }
 
-  protected hitEnemy(enemy: Enemy, rawDamage: number, time: number, source: 'melee' | 'arrow' | 'fire' = 'melee', fromAlly = false, weaponHit = true): boolean {
-    if (!enemy.active || this.over || enemy.invulnerable) return false;
+  /** One presentation for the shield or body actually struck. */
+  private presentStrike(enemy:Enemy, now:number, source:'melee'|'arrow'|'fire', ally:boolean, weapon:boolean, variant:boolean, crit:boolean, guarded:boolean, contact?:StrikeContact):void {
+    const arrow=contact?.kind==='archer' || source==='arrow';
+    const boss=enemy.kind==='boss';
+    const angle=contact ? Math.atan2(contact.dy,contact.dx) : Math.atan2(enemy.y-this.player.y,enemy.x-this.player.x);
+    enemy.lastStrikeAngle=contact ? angle : undefined;
+    const sound=guarded?'hitShield':!ally && crit?'hitCrit':boss && !ally?'bossHit':arrow?'hitArrow':source==='fire'?'hitFire':'hitLight';
+    this.sfx.play(sound);
+    const flashed=enemy.flash(now,!!contact);
+    if(contact){
+      if(flashed)this.feedback.light(enemy,now);
+      this.feedback.contact(contact,now,guarded,crit&&!ally,boss);
+      enemy.contactPose(now,angle,guarded?1.7:crit&&!ally?4:2.8);
+    }else if(!ally && !variant){
+      const type=arrow?'arrow':source==='fire'?'spell':WEAPON_HIT_TYPE[this.player.weapons[0]?.id??'']??'slash';
+      this.feedback.hit(enemy.x,enemy.y,angle,now,source,{type,crit,boss});
+    }
+    if(!ally && !variant){
+      const push=crit?HIT_FEEL.critKnockbackPx:HIT_FEEL.knockbackPx;
+      const blocked=this.friendlyShotBlocked?.(enemy.x,enemy.y,enemy.x+Math.cos(angle)*push,enemy.y+Math.sin(angle)*push);
+      enemy.hitRecoil(now,angle,blocked?0:push,HIT_FEEL.recoilMs);
+      if(crit && this.hitFeel.critStop())this.hitFeel.shake('small');
+      if(weapon)this.hitFeel.noteHit();
+    }
+  }
+
+  protected hitEnemy(enemy: Enemy, rawDamage: number, time: number, source: 'melee' | 'arrow' | 'fire' = 'melee', fromAlly = false, weaponHit = true, ... [variantHit,receipt,contact]:VariantHitContext): boolean {
+    if (!enemy.active || enemy.hp<=0 || this.over || enemy.invulnerable) return false;
     const starSeed=rawDamage,starPrimary=!this.starOuterBusy&&!fromAlly&&weaponHit,starSpell=SPELL_WEAPONS.has(this.player.weapons[0]?.id??'');
     if(starPrimary)rawDamage*=this.starOuter?.damageFactor(starSpell)??1;
     if (weaponHit && !fromAlly && this.branchRt && !enemy.isSupplySlot) this.branchRt.onWeaponHit(enemy, rawDamage); // 兵器专职（仁德 / 三英）
-    if (!this.starOuterBusy && this.chain.until > time && !this.chain.sharing && this.chain.set.get(enemy) === enemy.spawnId) { this.chain.sharing = true; for (const [o, life] of this.chain.set) if (o !== enemy && o.active && o.spawnId === life) this.hitEnemy(o, rawDamage * .3, time, source, fromAlly, false); this.chain.sharing = false; } // 锦囊「连环计」
-    enemy.lastHitFromAlly = fromAlly;
+    if (!variantHit && !this.starOuterBusy && this.chain.until > time && !this.chain.sharing && this.chain.set.get(enemy) === enemy.spawnId) { this.chain.sharing = true; for (const [o, life] of this.chain.set) if (o !== enemy && o.active && o.spawnId === life) this.hitEnemy(o, rawDamage * .3, time, source, fromAlly, false); this.chain.sharing = false; } // 锦囊「连环计」
+    enemy.lastHitFromAlly = fromAlly && variantHit!=='engine';
     if(enemy.isSupplySlot){if(this.campSiege?.isCamp(enemy)){const d=this.campSiege.incoming(enemy,rawDamage,source,fromAlly,time);enemy.hp-=d;if(d>0)enemy.flash(time);this.sfx.play(d>0?'hitHeavy':'hitLight');if(enemy.hp<=0)this.killEnemy(enemy);return false;} /* 营寨攻坚：耐久 / 每秒上限 / 火攻 / 远打（systems/CampSiege） */enemy.hp-=Math.max(1,Math.round(rawDamage));enemy.flash(time);this.sfx.play('hitHeavy');if(enemy.hp<=0)this.killEnemy(enemy);return false;}
     if (enemy === this.boss) this.ensureBossPhase2();
     if (this.xiliang) rawDamage *= this.xiliang.incoming(enemy, source);
     if (enemy === this.boss && this.moveset) { rawDamage *= this.moveset.incoming(fromAlly); this.moveset.hit(time); }
     if (enemy.def.trait && this.traits) rawDamage *= this.traits.damageTakenMul(enemy,fromAlly,source==='fire');
     if (this.enemyForms) rawDamage *= this.enemyForms.damageMul(enemy, time); // 敌方军阵：盾墙正面减伤 / 阵破易伤 // 新兵种：盾墙 / 举盾正面减伤
+    if (this.warbandEnemies) rawDamage *= this.warbandEnemies.incoming(enemy);
     if(this.yellow&&enemy.kind==='shield'&&enemy.shieldMax===0&&enemy.def.behavior!=='wall'&&!fromAlly&&source!=='fire'){const angle=enemy.direction==='left'?Math.PI:enemy.direction==='right'?0:enemy.direction==='up'?-Math.PI/2:Math.PI/2;if(Math.cos(Math.atan2(this.player.y-enemy.y,this.player.x-enemy.x)-angle)>.25)rawDamage*=.65;}
-    if (source === 'arrow') this.sfx.play('hitArrow');
-    else if (source === 'fire') this.sfx.play('hitFire');
-    else this.sfx.play('hitLight');
-    if (enemy.kind === 'boss' && !fromAlly) this.sfx.play('bossHit'); // 首领专属沉重受击声（节流，不会每下都响）
     const bossHpBefore = enemy.kind === 'boss' ? enemy.hp / enemy.maxHp : 1;
     if (this.dual?.owns(enemy)) rawDamage *= this.dual.incoming(enemy, fromAlly, time);
     if (enemy === this.boss && this.lubu) rawDamage *= this.lubu.incomingDamageMultiplier(source, time);
     if (enemy === this.boss && this.zhangjiao) rawDamage *= this.zhangjiao.takenMul;
     { let v = this.player.passive.vulnerability(enemy, time); for (const fp of this.followerPassives) v = Math.max(v, 1 + (fp.vulnerability(enemy, time) - 1) * FOLLOW.passiveScale); rawDamage *= v; } // 貂蝉倾城：易伤（部曲伤害同样吃加成；随行貂蝉的按随行系数折算）
-    if (this.synergy) rawDamage *= this.synergy.incoming(enemy, fromAlly, time); // 八门金锁阵里加深 / 背水一战 / 铁壁军阵之后全军冲杀
+    if (this.synergy) rawDamage *= this.synergy.incoming(enemy, fromAlly, time, !!variantHit); // 八门金锁阵里加深 / 背水一战 / 铁壁军阵之后全军冲杀
     const firstStrike = !fromAlly && weaponHit && !!this.relics?.firstStrike(enemy);
-    const crit = !this.starOuterBusy && (this.debugCrit !== null && !fromAlly ? this.debugCrit : firstStrike || weaponHit && Math.random() < Math.min(0.65, this.player.stats.critChance + this.player.growth.criticalBonus() + (!fromAlly ? this.player.passive.critBonus(time) + this.player.growth.aimCriticalBonus() + this.buildCombat.criticalBonus(enemy, time) : 0))
+    const crit = !variantHit && !this.starOuterBusy && (this.debugCrit !== null && !fromAlly ? this.debugCrit : firstStrike || weaponHit && Math.random() < Math.min(0.65, this.player.stats.critChance + this.player.growth.criticalBonus() + (!fromAlly ? this.player.passive.critBonus(time) + this.player.growth.aimCriticalBonus() + this.buildCombat.criticalBonus(enemy, time) : 0))
       || fromAlly && !!this.synergy?.allyCrit(Math.min(0.65, this.player.stats.critChance + this.player.growth.criticalBonus() + this.buildCombat.criticalBonus(enemy, time)))); // 合击「弩阵」：部曲也会暴击
     enemy.lastHitHeavy = !fromAlly && (crit || this.player.passive.isInvulnerable(time) || this.player.weapons[0]?.id === 'dangyang_roar'); // 重击：暴击 / 马超冲锋中 / 张飞大喝（死亡特效击飞）
     if(!fromAlly&&weaponHit)rawDamage=this.buildCombat.damage(enemy,rawDamage,crit,time);
-    if(!fromAlly)rawDamage*=this.player.growth.gearHitMultiplier(enemy.kind);
+    if(!variantHit&&!fromAlly)rawDamage*=this.player.growth.gearHitMultiplier(enemy.kind);
     // 智力：非武器伤害（技艺、灼烧等）按法术系数 × 智力、含主属性；法术武器（火旗 / 火雷 / 连弩 / 团扇）的武器命中再乘法术系数
-    if(!fromAlly&&!weaponHit&&!this.starOuterBusy)rawDamage*=this.player.growth.skillDamageMultiplier();else if(!fromAlly)rawDamage*=this.player.growth.spellWeaponMultiplier(this.player.weapons[0]?.id);
-    if(!fromAlly&&!this.starOuterBusy)rawDamage*=this.primaryPerkHit(enemy,time,weaponHit,crit); // 主属性专精（千钧 / 破阵 / 疾影 / 连珠）
-    if(!fromAlly&&!this.starOuterBusy)rawDamage*=this.player.growth.starHit(time,weaponHit,crit,SPELL_WEAPONS.has(this.player.weapons[0]?.id??'')); // 星图·骁锐 / 奇谋（开关关着恒为 1）
-    const spellHit=!this.starOuterBusy&&!fromAlly&&!this.starPyreBusy&&(!weaponHit||SPELL_WEAPONS.has(this.player.weapons[0]?.id??'')); // 星图主星·火烧连营：这一下是不是主将的法术伤害（爆燃自己的伤害不算）
+    if(!variantHit&&!fromAlly&&!weaponHit&&!this.starOuterBusy)rawDamage*=this.player.growth.skillDamageMultiplier();else if(!variantHit&&!fromAlly)rawDamage*=this.player.growth.spellWeaponMultiplier(this.player.weapons[0]?.id);
+    if(!variantHit&&!fromAlly&&!this.starOuterBusy)rawDamage*=this.primaryPerkHit(enemy,time,weaponHit,crit); // 主属性专精（千钧 / 破阵 / 疾影 / 连珠）
+    if(!variantHit&&!fromAlly&&!this.starOuterBusy)rawDamage*=this.player.growth.starHit(time,weaponHit,crit,SPELL_WEAPONS.has(this.player.weapons[0]?.id??'')); // 星图·骁锐 / 奇谋（开关关着恒为 1）
+    const spellHit=!variantHit&&!this.starOuterBusy&&!fromAlly&&!this.starPyreBusy&&(!weaponHit||SPELL_WEAPONS.has(this.player.weapons[0]?.id??'')); // 星图主星·火烧连营：这一下是不是主将的法术伤害（爆燃自己的伤害不算）
     let damage = Math.max(1, Math.round(rawDamage * (crit ? BALANCE.critMultiplier * (fromAlly ? 1 : 1 + this.buildCombat.critDamageBonus() + this.player.growth.critDamageBonus()) : 1) * (firstStrike ? RELIC.zhanjiangMul : 1)));
-    enemy.flash(time);
-    if(!fromAlly&&source==='arrow')this.artEffects.show(3,enemy.x,enemy.y-8,32,time,120);
-    if (!fromAlly) {
-      // 打击感：按攻击类型的手绘火花、受击后仰 + 轻推、暴击顿帧 + 暴击音、同帧多目标算技能 / 大招（帧末结算）
-      const ang = Math.atan2(enemy.y-this.player.y,enemy.x-this.player.x), boss = enemy.kind === 'boss';
-      const type = source === 'arrow' ? 'arrow' : source === 'fire' ? 'spell' : WEAPON_HIT_TYPE[this.player.weapons[0]?.id ?? ''] ?? 'slash';
-      this.feedback.hit(enemy.x, enemy.y, ang, time, source, { type, crit, boss });
-      enemy.hitRecoil(time, ang, crit ? HIT_FEEL.critKnockbackPx : HIT_FEEL.knockbackPx, HIT_FEEL.recoilMs);
-      if (crit) { this.sfx.play('hitCrit'); if (this.hitFeel.critStop()) this.hitFeel.shake('small'); }
-      if (weaponHit) this.hitFeel.noteHit();
-    }
     if (!fromAlly && weaponHit) this.player.passive.onWeaponHit(time);
-    const credit = (n: number): void => { if (fromAlly) this.allyDamageDealt += n; else this.playerDamageDealt += n; };
+    const credit = (n: number): void => { if (fromAlly && variantHit!=='engine') this.allyDamageDealt += n; else this.playerDamageDealt += n; };
     // Boss 护盾优先吸收伤害
-    if (enemy === this.boss && this.bossShield > 0) {
+    const bossGuard = enemy === this.boss && this.bossShield > 0;
+    if (bossGuard) {
       const absorbed = Math.min(this.bossShield, damage);
       this.bossShield -= absorbed;
       damage -= absorbed;
       this.damageDealt += absorbed;
       credit(absorbed);
       if (damage <= 0) {
-        this.spawnDamageText(enemy.x, enemy.y - enemy.radius, absorbed, crit, !fromAlly||enemy.kind==='boss');
+        this.presentStrike(enemy,time,source,fromAlly,weaponHit,!!variantHit,crit,true,contact);
+        this.spawnDamageText(enemy.x, enemy.y - enemy.radius, absorbed, crit, !fromAlly||enemy.kind==='boss', undefined, enemy.spawnId);
         return true;
       }
     }
     // 盾牌兵：伤害先打盾，盾没破时本体只吃一成；盾碎后丢盾换成步兵造型
-    if (enemy.shieldHp > 0) {
+    if (enemy.shieldHp > 0 && contact?.shielded!==false) {
+      if(contact?.shielded)enemy.catchShield(time);
       const shown = damage, r = absorbShield(enemy, damage, source);
+      this.presentStrike(enemy,time,source,fromAlly,weaponHit,!!variantHit,crit,true,contact);
       if (r.broke) this.breakShield(enemy);
-      this.spawnDamageText(enemy.x, enemy.y - enemy.radius, shown, crit, !fromAlly);
+      this.spawnDamageText(enemy.x, enemy.y - enemy.radius, shown, crit, !fromAlly, undefined, enemy.spawnId);
       if (r.body <= 0) return true;
-      damage = r.body; enemy.hp -= damage; this.damageDealt += damage; credit(damage);
+      damage = r.body; enemy.hp -= damage;if(receipt)receipt.killed=enemy.hp<=0; this.damageDealt += damage; credit(damage);
       if(starPrimary)this.starOuter?.hit(enemy,starSeed,time,starSpell);
       if (enemy.hp <= 0) { this.starSpellKill = spellHit; this.killEnemy(enemy); this.starSpellKill = false; }
       return true;
@@ -2933,14 +3347,15 @@ export class GameScene extends Phaser.Scene {
       damage = this.dzLubu.clampDamage(enemy, damage);
       if (damage <= 0) return false;
     }
-    enemy.hp -= damage;
+    enemy.hp -= damage;if(receipt)receipt.killed=enemy.hp<=0;
+    this.presentStrike(enemy,time,source,fromAlly,weaponHit,!!variantHit,crit,bossGuard,contact);
     this.damageDealt += damage;
     credit(damage);
     if (enemy.kind === 'boss') this.bossFeelHit(enemy, damage, crit, bossHpBefore, time);
-    this.spawnDamageText(enemy.x, enemy.y - enemy.radius, damage, crit, !fromAlly||enemy.kind==='boss', enemy.kind==='boss' ? 'boss' : fromAlly ? 'ally' : (!weaponHit || source === 'fire') ? 'spell' : 'hit');
+    this.spawnDamageText(enemy.x, enemy.y - enemy.radius, damage, crit, !fromAlly||enemy.kind==='boss', enemy.kind==='boss' ? 'boss' : fromAlly ? 'ally' : (!weaponHit || source === 'fire') ? 'spell' : 'hit', enemy.spawnId);
     if (!fromAlly && weaponHit && this.player.growth.build.treasures.includes('blood_jade')) this.bloodJadeHeal(damage, time);
     if (!fromAlly && weaponHit) this.synergy?.leech(damage, time); // 合击「背水一战」吸血
-    if (fromAlly) this.buildCombat.allyHit(enemy, time); // 合击「火牛阵」
+    if (fromAlly && !variantHit) this.buildCombat.allyHit(enemy, time); // 合击「火牛阵」
     if (!fromAlly && weaponHit) this.relics?.onWeaponHit(enemy, rawDamage, time);
     if(!fromAlly&&weaponHit){const tags=this.player.growth.build.tags();const vfx=buildVfx(this);const a=Math.atan2(enemy.y-this.player.y,enemy.x-this.player.x);if(tags.warrior)vfx.emit('combo',enemy.x,enemy.y-8,time,42,a);if(crit&&tags.archery)vfx.emit('critical',enemy.x,enemy.y-8,time,48);if(tags.cavalry&&this.buildCombat.charged())vfx.emit('pure_charge',enemy.x,enemy.y-8,time,70,a);this.legion.command.onHit(enemy,time);this.controlBuild?.onHit(enemy,time);this.synergy?.onHit(enemy,rawDamage,time);this.buildCombat.onHit(enemy,rawDamage,crit,time);this.relicHits++;
       const lg=this.player.growth.charmLegend,seal=lg.human_seal;if(seal!==undefined&&this.relicHits%CHARM_LEGEND.charm_human_seal.every[seal]===0){if(this.relicWaves.length>=4)this.relicWaves.shift();this.relicWaves.push({x:enemy.x,y:enemy.y,at:time});for(const e of this.grid.query(enemy.x,enemy.y,110).filter(e=>e.active&&!e.isSupplySlot&&Math.hypot(e.x-enemy.x,e.y-enemy.y)<=110).slice(0,CHARM_LEGEND.charm_human_seal.targets[seal]))this.hitEnemy(e,rawDamage*.35,time,'melee',false,false);}
@@ -2978,7 +3393,7 @@ export class GameScene extends Phaser.Scene {
   /** 受击来源（死亡倒向用）：我方部曲打的取离敌人最近的我方单位，其余（主将的近战 / 弹道）取主将位置。 */
   /** 死亡特效的兵种变化：骑兵人坠马放马、弓兵 / 步兵 / 盾兵兵器脱手、黄巾兵（第一章）头巾飘走、重击击飞。 */
   protected deathOptsOf(enemy: Enemy): DeathOpts {
-    const k = enemy.kind, sheet = enemy.walkSheet || '', o: DeathOpts = { heavy: enemy.lastHitHeavy };
+    const k = enemy.kind, sheet = enemy.walkSheet || '', o: DeathOpts = { heavy: enemy.lastHitHeavy, strikeAngle: enemy.lastStrikeAngle, commander: this.warbandEnemies?.ownership(enemy)?.commander };
     if (k === 'cavalry') o.horse = true;
     else if (k === 'archer') o.weapon = 'bow';
     else if (k === 'shield') o.weapon = /rattan/.test(sheet) || enemy.spawnId % 2 ? 'rattan' : 'tower';
@@ -2987,6 +3402,7 @@ export class GameScene extends Phaser.Scene {
     return o;
   }
   protected hitSourceOf(enemy: Enemy): { x: number; y: number } {
+    if(enemy.lastStrikeAngle!==undefined)return {x:enemy.x-Math.cos(enemy.lastStrikeAngle)*64,y:enemy.y-Math.sin(enemy.lastStrikeAngle)*64};
     if (enemy.lastHitFromAlly) {
       let best: { x: number; y: number } | null = null, bd = 170 * 170;
       for (const a of this.allies) { if (!a.active) continue; const dx = a.x - enemy.x, dy = a.y - enemy.y, d = dx * dx + dy * dy; if (d < bd) { bd = d; best = a; } }
@@ -3010,7 +3426,7 @@ export class GameScene extends Phaser.Scene {
     try { for (const e of this.grid.query(x, y, P.radius)) if (e !== enemy && e.active && !e.isSupplySlot && Math.hypot(e.x - x, e.y - y) <= P.radius) this.hitEnemy(e, dmg, now, 'fire', false, false); }
     finally { this.starPyreBusy = false; }
   }
-  protected killEnemy(enemy: Enemy): void {
+  protected killEnemy(enemy: Enemy, playerCredit=true): void {
     if (this.dzLubu?.preventKill(enemy)) return; // 2-3 吕布打到底不死：锁血逃走
     if (!this.persuadeKill && this.fortunes?.preventKill(enemy)) return; // 机缘降将：试阵中打到底不死，跪地请降
     if (!this.persuadeKill && this.parley?.preventKill(enemy)) return; // 首领招降：没表态前不死
@@ -3018,6 +3434,7 @@ export class GameScene extends Phaser.Scene {
     if (!enemy.active) return;
     // 首领阶段收益额度（data/bossStall.ts）：首领可交战 quotaSec 秒内照常给，之后刷出来的杂兵 / 精锐粮、兵装 / 残卷、战功都不给，经验 ×0.25；首领、副将不管
     const grant = this.boss?.active && !this.frontlineBoss() && !enemy.isSupplySlot && enemy.def.behavior !== 'wall' ? killGrant(enemy.kind, this.bossClockMs() / 1000, this.bossStallCfg.quotaSec, !!this.phaseRunner?.isLieutenant(enemy)) : GRANT_FULL; this.killGrant = grant;
+    if (this.wuchao) this.phaseRunner?.confirmLieutenantKill(enemy);
     if (this.phasePlan) this.onStageCardKill(enemy);
     this.branchRt?.onKill(enemy);
     this.traits?.onKilled(enemy); // 纵火兵爆燃、驯兽师倒下猛兽狂暴
@@ -3026,8 +3443,8 @@ export class GameScene extends Phaser.Scene {
     const retreat = dualRes ? dualRes.how === 'retreated' : this.bossRetreats(enemy);
     this.objective?.onKill(enemy);
     const routed = enemy.routUntil > this.combatNow; // 张辽「止啼」：击杀溃逃中的敌兵才攒
-    if (this.runConfig.character === 'zhurong') zhurongSpread(this.weaponHost, enemy, this.combatNow); // 祝融「火神祝融」：着火的敌兵倒下时火蔓延
-    const p3Kill = this.player.passive.p3KillCounts(enemy, this.combatNow); // P3 第二批：甘宁被钩过的 / 祝融着火的 / 孙权、孟获任意击杀
+    if (playerCredit && this.runConfig.character === 'zhurong') zhurongSpread(this.weaponHost, enemy, this.combatNow);
+    const p3Kill = playerCredit && this.player.passive.p3KillCounts(enemy, this.combatNow);
     const kind = enemy.kind;
     // 吕布倒地改由 playBossFall（倒地 4 帧）播，不再叠旧的通用死亡闪影
     if(kind==='boss'){const old=this.chasingBosses.find(t=>t.enemy===enemy&&t.life===enemy.spawnId),h=old?old.huaxiong:this.huaxiong,x=old?old.xurong:this.xurong;h?.defeat();x?.defeat();if(enemy===this.boss){this.sishuiPass?.onBossDown();{const at={x:enemy.x,y:enemy.y,displayHeight:enemy.sprite.displayHeight};if(retreat&&!dualRes)retreatFade(this,enemy,this.player);this.storyBossFell=dualRes||this.persuadeKill?true:retreat?this.retreatLine(at):(this.parley?.dyingLine(at)??false)||!!this.storyDir?.bossFall(at);if(this.sishuiPass?.wenjiu){setStoryFlag('wenjiu_huaxiong');this.time.delayedCall(1600,()=>this.storyDir?.line('hulao-1.wenjiu',this.player.sprite));}}this.moveset?.defeat();this.moveset=null;this.bossMount?.destroy();this.bossMount=null;}if(old){if(h)this.deadBossControllers.push(h);if(x)this.deadBossControllers.push(x);}
@@ -3035,26 +3452,30 @@ export class GameScene extends Phaser.Scene {
       this.bossFallDir=0;if(!(h||x||this.bossHasDeathArt()||this.persuadeKill||dualRes||retreat))this.bossFallDir=playBossFall(this,enemy,this.zhangjiao?'zhangjiao_moves':this.lubu?'lubu_moves':undefined,old?undefined:this.chapter.bossStyle);}
     enemy.deactivate();
     if(enemy.isSupplySlot){this.sfx.play('propBreak');this.supplies?.onBroken(enemy);return;}
-    this.warfeedKill();
+    if(playerCredit)this.warfeedKill();
     if(enemy.def.behavior==='wall')return;
     if(this.deathFx){const from=this.hitSourceOf(enemy);this.deathFx.play(enemy,from.x,from.y,this.combatNow,this.deathOptsOf(enemy));}
     this.kills += 1;
-    this.player.passive.onKill(kind, this.combatNow);
-    if (routed) this.player.passive.onRoutKill(this.combatNow);
-    if (p3Kill) this.player.passive.p3Gain(this.combatNow);
-    if (this.starSpellKill) { this.starSpellKill = false; this.starPyre(enemy); } // 星图主星·火烧连营（开关关着 / 没点亮时 starPyre 立刻返回）
-    this.buildCombat.onKill(enemy,this.combatNow);
-    this.controlBuild?.onKill(enemy,this.combatNow);
+    if(playerCredit){
+      this.player.passive.onKill(kind, this.combatNow);
+      if (routed) this.player.passive.onRoutKill(this.combatNow);
+      if (p3Kill) this.player.passive.p3Gain(this.combatNow);
+      if (this.starSpellKill) { this.starSpellKill = false; this.starPyre(enemy); } // 星图主星·火烧连营（开关关着 / 没点亮时 starPyre 立刻返回）
+      this.buildCombat.onKill(enemy,this.combatNow);
+      this.controlBuild?.onKill(enemy,this.combatNow);
+    }
     // 首领阶段超额（grant.food = false）：钱币 0——不掉、保底也不计数。开关 coinDropsOn() 关着时仍是击杀直接入账；第一章试验数值开着时掉落用 CH1V6.coins 那张表
     if (coinDropsOn()) { if (grant.food) this.dropCoins(enemy); }
     else if (grant.food) this.legion.onKill(enemy); // 旧的击杀直接入账（tools/test-boss-stall 按这一句原文断言）
     if (grant.drops) this.itemDrops?.onKill(enemy); // 超额：不掉兵装、不掉残卷
     if(kind==='elite')this.battleHeal?.onEliteDown(enemy.x,enemy.y); // 精锐：概率掉军中伤药（保底）
     if(enemy.kind==='boss')this.runMerit.boss++;else if(enemy.kind==='elite'&&grant.merit&&this.runMerit.elite<BATTLE_LOOT_CAP[this.battleCapKind()].merit)this.runMerit.elite++; // 战功：精英 / 首领（首领阶段超额的精锐不计）
-    this.relics?.onKill();
-    if(this.player.growth.gear.specials.includes('bloodthirst')&&this.combatNow>=this.player.growth.killHealAt){this.player.growth.killHealAt=this.combatNow+500;this.player.heal(this.player.maxHp*.01);}
-    const jade=this.player.growth.charmLegend.army_jade;if(jade!==undefined&&this.combatNow>=this.relicHealAt){const k=CHARM_LEGEND.charm_army_jade.heal[jade];this.relicHealAt=this.combatNow+1000;this.player.heal(k);this.artEffects.show(5,this.player.x,this.player.y-12,35,this.combatNow,260);for(const u of this.allies.filter(u=>u.active&&u.hp<u.maxHp).slice(0,2)){u.hp=Math.min(u.maxHp,u.hp+2*k);this.artEffects.show(5,u.x,u.y-10,30,this.combatNow,260);}}
-    this.sfx.play('enemyDie'); this.sfx.play('killThud'); // 击杀加一层闷响（节流）
+    if(playerCredit){
+      this.relics?.onKill();
+      if(this.player.growth.gear.specials.includes('bloodthirst')&&this.combatNow>=this.player.growth.killHealAt){this.player.growth.killHealAt=this.combatNow+500;this.player.heal(this.player.maxHp*.01);}
+      const jade=this.player.growth.charmLegend.army_jade;if(jade!==undefined&&this.combatNow>=this.relicHealAt){const k=CHARM_LEGEND.charm_army_jade.heal[jade];this.relicHealAt=this.combatNow+1000;this.player.heal(k);this.artEffects.show(5,this.player.x,this.player.y-12,35,this.combatNow,260);for(const u of this.allies.filter(u=>u.active&&u.hp<u.maxHp).slice(0,2)){u.hp=Math.min(u.maxHp,u.hp+2*k);this.artEffects.show(5,u.x,u.y-10,30,this.combatNow,260);}}
+    }
+    this.sfx.play(this.warbandEnemies?.ownership(enemy)?.commander?'captainFall':'killThud'); // 击杀加一层闷响（节流）
     // 割草多杀分层（音效审计：一刀砍倒 8 个和 1 个原来一个声）：0.18 秒内累计 ≥4 杀加 killBurst、≥10 杀加 killSweep（各自节流）
     { const nowMs = performance.now(); if (nowMs - this.killWindowAt > 180) { this.killWindowAt = nowMs; this.killWindowN = 0; } this.killWindowN++;
       if (this.killWindowN === 10) this.sfx.play('killSweep'); else if (this.killWindowN === 4) this.sfx.play('killBurst'); }
@@ -3067,7 +3488,9 @@ export class GameScene extends Phaser.Scene {
         unlockAchievement('chaser');
         const old=this.chasingBosses[index];old.battle?.clear();old.huaxiong?.clear();old.xurong?.clear();old.label.destroy();this.chasingBosses.splice(index,1);
         this.recordFrontlineVictory(old.stage);
-      }else{this.bossKilled=true;this.boss=null;this.recordFrontlineVictory(this.battleStage());this.lordBossBark('bossDown',this.storyBossFell);this.storyBossFell=false;}
+        if (this.chapter.id === 'huangjin' && old.stage === 1) mechRefresh();
+        if(this.bossKilled&&!this.chasingBosses.length)this.journal?.markBoss(this.legion);
+      }else{this.bossKilled=true;this.boss=null;if(!this.chasingBosses.length)this.journal?.markBoss(this.legion);this.recordFrontlineVictory(this.battleStage());this.lordBossBark('bossDown',this.storyBossFell);this.storyBossFell=false;}
       // 倒地后原地掉宝箱，主将捡起遗物才进下一阶段（原来的三选一遗物卡改成宝箱）
       this.spawnBossChest(enemy.x,enemy.y,()=>{if(this.bossKilled&&this.chasingBosses.length===0){this.afterPendingPicks(()=>{if(this.storyDir)this.storyDir.chapterClose(()=>this.finish(true,'boss'));else this.finish(true,'boss');});}else{this.resumePendingChoices();if(this.bossKilled)this.showGrowthNotice('当前首领已败 · 仍有'+this.chasingBosses.length+'名追击首领');}});return;
     }
@@ -3119,7 +3542,8 @@ export class GameScene extends Phaser.Scene {
     speed: number,
     textureKey?: string,
     lifeSeconds = 2.6,
-  ): void {
+    root?:RootAttack,
+  ): Bolt|undefined {
     let bolt = pool.find((b) => !b.active);
     if (!bolt) {
       if (pool.length >= 90) return;
@@ -3144,15 +3568,18 @@ export class GameScene extends Phaser.Scene {
     bolt.vy = (dy / dist) * speed;
     bolt.damage = damage;
     bolt.bounce = bounce;
+    bolt.borrowedFrom=undefined;
+    bolt.drillFlight=undefined;
     bolt.life = Math.max(.05,Math.min(2.6,lifeSeconds));
     bolt.lastHit = null;
     bolt.hitIds = new Set();
     // 射向营垒 / 连营 / 城门的主将箭：锁定它，途中伏兵不挡（11-20：黄月英连弩站营垒边 270 秒只拆 1 座，箭全被身边伏兵挡掉）
     bolt.aim = null; if (fromPlayer && this.gateSet.size) for (const g of [...this.gateSet.keys()]) if (this.gateLive(g) && Math.hypot(g.x - tx, g.y - ty) <= g.radius + 8) { bolt.aim = g; break; }
-    bolt.ally = this.boltAlly;
+    bolt.ally = this.boltAlly;bolt.root=root;
     if (fromPlayer && !bolt.ally) this.sfx.attack();
     bolt.img
       .setTexture(textureKey ?? (fromPlayer ? 'bolt' : 'arrow'))
+      .setOrigin(.5)
       .setPosition(x, y)
       .setVisible(true)
       .setRotation(Math.atan2(dy, dx));
@@ -3163,13 +3590,20 @@ export class GameScene extends Phaser.Scene {
     { const tint = fromPlayer ? HERO_TINT[(bolt.ally?.hero ?? this.runConfig.character) as keyof typeof HERO_TINT] : undefined; if (tint) bolt.img.setTint(tint); else bolt.img.clearTint(); }
     bolt.img.setAlpha(bolt.ally ? FOLLOW.fxAlpha : 1);
     if (bolt.ally) bolt.img.setScale(bolt.img.scaleX * FOLLOW.heroAreaMul, bolt.img.scaleY * FOLLOW.heroAreaMul);
+    return bolt;
   }
   /** 正在替随行发箭时设置（fireBolt 读取后挂到箭上）。 */
   private boltAlly?: { hero: string; credit: (damage: number) => void };
+  protected friendlyShotBlocked?: (fromX: number, fromY: number, toX: number, toY: number) => boolean;
 
   protected updateBolts(dt: number, time: number): void {
     for (const bolt of this.bolts) {
       if (!bolt.active) continue;
+      if (this.friendlyShotBlocked?.(bolt.img.x, bolt.img.y, bolt.img.x + bolt.vx * dt, bolt.img.y + bolt.vy * dt)) {
+        bolt.active = false;
+        bolt.img.setVisible(false);
+        continue;
+      }
       bolt.img.x += bolt.vx * dt;
       bolt.img.y += bolt.vy * dt;
       bolt.life -= dt;
@@ -3190,7 +3624,7 @@ export class GameScene extends Phaser.Scene {
       }
       if (target) {
         if (bolt.ally) { const live = target.active; this.hitEnemy(target, bolt.damage, time, 'arrow', true, false); if (live) { bolt.ally.credit(bolt.damage); this.followerHitFx(target, target.x - bolt.vx, target.y - bolt.vy, time, 'arrow'); } }
-        else this.hitEnemy(target, bolt.damage, time, 'arrow');
+        else this.primaryWeaponHit(target, bolt.damage, time, 'arrow',undefined,undefined,bolt.root);
         bolt.hitIds.add(target.spawnId);
         if (bolt.bounce > 0) {
           const next = this.nearestEnemy(target.x, target.y, 260, null, bolt.hitIds);
@@ -3214,20 +3648,79 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  protected shootBorrowedArrow(e:Enemy,angle:number):void{
+    const b=this.fireBolt(this.bullets,e.x,e.y,e.x+Math.cos(angle)*100,e.y+Math.sin(angle)*100,
+      e.def.damage*(this.env?.damageMul(e)??1)*(this.traits?.damageMul(e)??1),0,false,HEAVY_ARROW.speed,
+      enemyArrowTexture(this,e.sprite.texture.key),HEAVY_ARROW.reach/HEAVY_ARROW.speed);
+    if(b){b.borrowedFrom=e.spawnId;b.img.setTexture(FIELD_PAINT,'arrow').setDisplaySize(48,9).clearTint();this.sfx.play('enemyArrow');}
+  }
+
+  private sweepBorrowedArrow(b:Bolt,dt:number){
+    const x=b.img.x,y=b.img.y,dx=b.vx*dt,dy=b.vy*dt,midX=x+dx/2,midY=y+dy/2;
+    const broad=Math.hypot(dx,dy)/2+80;
+    const entry=(p:{x:number;y:number;radius:number})=>arrowEntry(x,y,dx,dy,p.x,p.y,p.radius+HEAVY_ARROW.radius);
+    let stop=entry(this.player),hero=Number.isFinite(stop),soldier:Ally|undefined;
+    for(const u of this.legion.grid.query(midX,midY,broad,this.legionBulletScratch)){
+      if(!u.active)continue;
+      const t=entry(u);
+      if(t<stop){stop=t;hero=false;soldier=u;}
+    }
+    const nearby=this.grid.query(midX,midY,broad).filter(e=>e.active && !e.invulnerable && !e.controlImmune
+      && !e.isSupplySlot && e.def.behavior!=='wall' && e.kind!=='boss' && e.kind!=='elite' && !this.phaseRunner?.isLieutenant(e));
+    for(const e of crossedFoes(x,y,dx,dy,nearby,b.borrowedFrom!,b.hitIds,stop)){
+      if(!e.active)continue;
+      if(!b.hitIds.size)this.events.emit('borrowed-arrow-hit',e.x,e.y,this.combatNow);
+      b.hitIds.add(e.spawnId);
+      const damage=Math.max(1,Math.round(b.damage*HEAVY_ARROW.enemyDamageRatio));
+      e.hp-=damage;e.flash(this.combatNow);
+      this.spawnDamageText(e.x,e.y-12,damage,false,true,'ally');
+      this.artEffects.show(5,e.x,e.y-8,26,this.combatNow,120);
+      if(e.hp<=0)this.killEnemy(e,false);
+    }
+    return {hero,soldier,fraction:Math.min(1,stop)};
+  }
   protected updateBullets(dt: number): void {
     for (const bullet of this.bullets) {
       if (!bullet.active) continue;
-      bullet.img.x += bullet.vx * dt;
-      bullet.img.y += bullet.vy * dt;
+      const step=bullet.borrowedFrom===undefined && !bullet.drillFlight?.guardFaces?dt:Math.min(dt,bullet.life);
+      let impact=bullet.borrowedFrom===undefined?undefined:this.sweepBorrowedArrow(bullet,step);
+      const flight=bullet.drillFlight;
+      let shield:Ally|undefined;
+      if(flight){
+        const a=bullet.img,b={x:a.x+bullet.vx*step,y:a.y+bullet.vy*step},d=Math.hypot(b.x-a.x,b.y-a.y);
+        const height=(travel:number)=>flight.lift+Math.sign(flight.finalLift-flight.lift)*Math.min(Math.abs(flight.finalLift-flight.lift),Math.abs(flight.slope)*travel);
+        const crossed=sweepDrillArrow(a,b,this.player,this.legion.grid.query((a.x+b.x)/2,(a.y+b.y)/2,d/2+60,this.legionBulletScratch),
+          (start,end)=>this.legion.navigation.clearSegment(start.x,start.y+flight.lift,end.x,end.y+height(Math.hypot(end.x-start.x,end.y-start.y)),1),
+          flight.guardFaces && this.legion.arrowShieldGuard ? u=>u.guardShieldFace : undefined);
+        if(crossed.blocked){bullet.active=false;bullet.img.setVisible(false);continue;}
+        shield=crossed.shield;
+        flight.lift=height(d);impact=crossed;
+      }
+      bullet.img.x += bullet.vx * step * (impact?.fraction??1);
+      bullet.img.y += bullet.vy * step * (impact?.fraction??1);
       bullet.life -= dt;
-      const soldier = bullet.atHero && this.bulletArcs(bullet) ? undefined : this.legion.grid.query(bullet.img.x, bullet.img.y, 26, this.legionBulletScratch).find(u => u.active && Math.hypot(u.x - bullet.img.x, u.y - bullet.img.y) < u.radius + 8);
-      if (soldier) { this.legion.hurt(soldier, bullet.damage, this.combatNow, { x: bullet.img.x - bullet.vx * .1, y: bullet.img.y - bullet.vy * .1, normal: bullet.img.texture.key.startsWith('arrow')||bullet.img.texture.key === 'yellow_arrow' }); bullet.active = false; bullet.img.setVisible(false); continue; }
-      if (Math.hypot(this.player.x - bullet.img.x, this.player.y - bullet.img.y) < this.player.radius + 8) {
+      const soldier = impact ? impact.soldier : bullet.atHero && this.bulletArcs(bullet) ? undefined : this.legion.grid.query(bullet.img.x, bullet.img.y, 26, this.legionBulletScratch).find(u => u.active && Math.hypot(u.x - bullet.img.x, u.y - bullet.img.y) < u.radius + 8);
+      if(shield){
+        bullet.active=false;
+        bullet.img.setVisible(false);
+        shield.catchShield(this.combatNow);
+        this.feedback.contact({kind:'archer',x:bullet.img.x,y:bullet.img.y,dx:bullet.vx,dy:bullet.vy},this.combatNow,true,false,false);
+        this.sfx.play('hitShield');
+        this.legion.hurt(shield,bullet.damage,this.combatNow,{x:shield.x-bullet.vx,y:shield.y-bullet.vy,normal:true},0,false,'shield-arrow');
+        continue;
+      }
+      if (soldier) {
+        const ordinary=!flight?.guardFaces && (bullet.img.texture.key.startsWith('arrow') || bullet.img.texture.key==='yellow_arrow');
+        this.legion.hurt(soldier,bullet.damage,this.combatNow,
+          {x:bullet.img.x-bullet.vx*.1,y:bullet.img.y-bullet.vy*.1,normal:ordinary},0,false,flight?.guardFaces?'arrow-body':'ordinary');
+        bullet.active=false;bullet.img.setVisible(false);continue;
+      }
+      if (impact ? impact.hero : Math.hypot(this.player.x - bullet.img.x, this.player.y - bullet.img.y) < this.player.radius + 8) {
         bullet.active = false;
         bullet.img.setVisible(false);
         const spark = this.add.image(bullet.img.x, bullet.img.y, 'spark').setDepth(DEPTH.fx).setScale(2.2);
         this.tweens.add({ targets: spark, alpha: 0, scale: 0.6, duration: 180, onComplete: () => spark.destroy() });
-        if (this.player.takeDamage(bullet.damage * this.playerBulletMul(bullet), this.combatNow)) this.cameras.main.flash(90, 180, 40, 40, false);
+        this.player.takeDamage(bullet.damage * this.playerBulletMul(bullet), this.combatNow,{x:this.player.x-bullet.vx,y:this.player.y-bullet.vy,kind:bullet.img.texture.key.startsWith('bossfx_')||bullet.img.texture.key==='orb'?'boss':'normal'});
         continue;
       }
       if (bullet.life <= 0) {
@@ -3242,13 +3735,14 @@ export class GameScene extends Phaser.Scene {
    * 同一位置同类的数字合并累加；向上飘出一道小弧线后淡出；暴击先放大再落定（字号更大，不带「暴」字）。
    * kind 缺省按 crit / priority 推：暴击 → crit，主将 → hit，部曲随行 → ally。设置「伤害数字」全部 / 仅暴击 / 关。
    */
-  protected spawnDamageText(x: number, y: number, value: number, crit: boolean, priority=true, kind?: DmgKind): void {
+  protected spawnDamageText(x: number, y: number, value: number, crit: boolean, priority=true, kind?: DmgKind, targetLife?:number): void {
     { const dm = damageNumbers(); if (dm === 'off' || (dm === 'crit' && !crit)) return; } // 设置「伤害数字」
     const k: DmgKind = crit ? 'crit' : kind ?? (priority ? 'hit' : 'ally');
-    const crowded=this.legion.visibleCount>=60,limit=crowded?18:32;
-    const merged=this.dmgFx.find(f=>f.active&&f.kind===k&&f.life>.25&&Math.hypot(f.text.x-x,f.text.y-y)<(crowded?44:26));
+    const crowded=this.legion.visibleCount>=20,limit=crowded?14:32;
+    const merged=this.dmgFx.find(f=>f.active&&f.kind===k&&f.life>.25&&f.targetLife===targetLife&&Math.hypot(f.text.x-x,f.text.y-y)<(crowded?44:26));
     if(merged){const n=Number(merged.text.text.replace('+',''))+value;merged.text.setText(k==='heal'?'+'+n:String(n));if(k==='crit')merged.life=Math.max(merged.life,DMG_LIFE-.08);return;}
     const active=this.dmgFx.filter(f=>f.active);if(!crit&&!priority&&active.length>=limit)return;
+    const visible = k !== 'ally' || priority || !this.boss?.active || this.scene.key !== 'GuanduGameScene' || allyLabelFits(active, x, y);
     let fx = this.dmgFx.find((f) => !f.active);
     if(!fx&&(crit||priority)&&this.dmgFx.length>=40)fx=this.dmgFx.filter(f=>!f.crit).sort((a,b)=>a.life-b.life)[0];
     if (!fx) {
@@ -3258,13 +3752,14 @@ export class GameScene extends Phaser.Scene {
       this.dmgFx.push(fx);
     }
     if (fx.kind !== k) { const st = DMG_STYLE[k]; fx.kind = k; fx.text.setFont(dmgFontKey(this, k, DMG_FONT, st), st.size); }
+    fx.targetLife=targetLife;
     fx.crit = crit;
     fx.tag?.setVisible(false); // 2026-11-18 用户：暴击不再显示「暴」字，只靠更大的金色数字区分
     fx.active = true;
     fx.life = DMG_LIFE;
     fx.vx = (Math.random() - .5) * (crit ? 30 : 40);
     fx.vy = crit ? -78 : k === 'heal' ? -48 : -66;
-    fx.text.setPosition(x, y).setText(k === 'heal' ? '+' + value : String(value)).setAlpha(1).setVisible(true).setScale(crit ? 1.45 : 1);
+    fx.text.setPosition(x, y).setText(k === 'heal' ? '+' + value : String(value)).setAlpha(1).setVisible(visible).setScale(crit ? 1.45 : 1);
   }
 
   protected updateDmgFx(dt: number): void {
@@ -3274,7 +3769,7 @@ export class GameScene extends Phaser.Scene {
       fx.vy += 120 * dt; // 上飘逐渐减速，走一道小弧线
       fx.text.x += fx.vx * dt; fx.text.y += fx.vy * dt;
       const t = Math.max(0, fx.life / DMG_LIFE);
-      fx.text.setAlpha(Math.min(1, t * 2.2)); // 前半段不透明，后半段淡出
+      fx.text.setAlpha(Math.min(1, t * 2.2)*(fx.kind==='ally' ? .76 : 1)); // 前半段不透明，后半段淡出
       if (fx.crit && fx.life > DMG_LIFE - .16) fx.text.setScale(1 + .45 * (fx.life - (DMG_LIFE - .16)) / .16); // 暴击数字先放大再落定（前 0.16 秒）
       if (fx.tag?.visible) fx.tag.setPosition(fx.text.x - fx.text.displayWidth / 2 - 2, fx.text.y).setAlpha(fx.text.alpha);
       if (fx.life <= 0) {
@@ -3459,15 +3954,15 @@ export class GameScene extends Phaser.Scene {
     this.tweens.add({ targets: flag, scaleX: 0.74, yoyo: true, repeat: 2, duration: 90, ease: 'Sine.InOut' });
   }
 
-  /** 爆炸预警：地面亮起八卦火阵（扁椭圆、半透明），几点火星向中心聚拢；缺图时退回橙色圆圈。 */
+  /** 爆炸预警：地面火阵亮起，火星向中心聚拢。 */
   protected spawnFlameGatherFx(x: number, y: number, radius: number): void {
     if (!SHOW_OWN_RANGE_FX) { /* 默认（只保留关键提示）：不铺八卦火阵，只留火星向中心聚拢 */ }
     else if (this.textures.exists('fire_sigil')) {
       const w = radius * 2.1, sigil = this.add.image(x, y, 'fire_sigil').setDisplaySize(w * 0.8, w * 0.8 * 0.5).setDepth(DEPTH.ground + 4).setAlpha(0).setBlendMode(Phaser.BlendModes.ADD).setName('fire-sigil');
       this.tweens.add({ targets: sigil, alpha: 0.85, displayWidth: w, displayHeight: w * 0.5, duration: 150, ease: 'Quad.Out', onComplete: () => this.tweens.add({ targets: sigil, alpha: 0, duration: 260, delay: 60, onComplete: () => sigil.destroy() }) });
     } else {
-      const warn = this.add.circle(x, y, radius * 0.55, 0xff6a2a, 0.16).setStrokeStyle(3, 0xffb347, 0.9).setDepth(DEPTH.fx - 2);
-      this.tweens.add({ targets: warn, scale: 1.18, alpha: 0.4, duration: 150, yoyo: true, onComplete: () => warn.destroy() });
+      const warn = this.add.image(x, y, FIELD_PAINT, 'ring').setDisplaySize(radius * 1.1, radius * 1.1).setTint(0xffb347).setDepth(DEPTH.fx - 2);
+      this.tweens.add({ targets: warn, displayWidth: radius * 1.3, displayHeight: radius * 1.3, alpha: .4, duration: 150, yoyo: true, onComplete: () => warn.destroy() });
     }
     // 火星向中心聚拢：手绘序列帧（hero_small_paint 第 3 行前 4 帧，2026-11-17 替换程序画的 6 个小圆点），压扁贴地
     if (this.textures.exists('hero_small_paint')) {
@@ -3505,7 +4000,9 @@ export class GameScene extends Phaser.Scene {
     // 剧情卷轴还在播（storyHolds）时，三选一 / 招募等收起后回到剧情暂停
     if (mode === 'none' && this.storyHolds > 0 && !this.over) mode = 'story';
     // 所有战斗 Timer / Tween 一起冻结；绝对期限使用 combatNow。
+    if (mode === 'pause' && this.mode !== mode) this.sfx?.cutTails();
     this.mode = mode;
+    if (mode === 'rest') this.pursuitRecruitWave = null;
     if(mode!=='pause')this.children.getByName('build-panel')?.destroy();if(mode!=='pause')this.children.getByName('item-bag')?.destroy();
     const canPlay = mode === 'none' && !this.over;
     this.time.paused = !canPlay;
@@ -3515,7 +4012,7 @@ export class GameScene extends Phaser.Scene {
     if (canPlay && this.pendingGrowthNotices.length) this.showGrowthNotice(this.pendingGrowthNotices.shift()!);
     this.joystick.setEnabled(canPlay);
     for (const child of this.children.list) if (child.name === 'combat-notice') (child as Phaser.GameObjects.Text).setVisible(canPlay);
-    if (!canPlay) this.joystick.reset();
+    if (!canPlay) { this.joystick.reset(); this.squadHud?.update(false); }
     if (this.levelPanel) this.levelPanel.setVisible(mode === 'levelup'||mode==='bossloot');
     this.rerollButton?.setVisible(mode==='levelup');
     this.pointsButton?.setVisible(mode==='none'&&!this.over&&(this.player.growth.unallocated>0||starMapOn())&&mechOpen('attributes')); // 星图开着：按钮常驻（和 C 键一样随时能开）
@@ -3587,11 +4084,16 @@ export class GameScene extends Phaser.Scene {
     { const lv = this.player.level, n = this.player.growth.unallocated, military = this.militaryPending > 0;
       (this.levelPanel.getByName('upgrade-title') as Phaser.GameObjects.Text)?.setText(military ? '军略 · 本关保底强化' : '武将升级 · 选择本次强化');
       (this.levelPanel.getByName('upgrade-points-hint') as Phaser.GameObjects.Text)?.setVisible(true).setText(`${military ? starWord('不给星 · ', '不给属性点 · ') : ''}武将 Lv.${lv}${n > 0 ? starWord(` · 可点 ${n} 星`, ` · 待分配属性点 ${n}`) : ''}`).setName('upgrade-points-hint'); }
+    if (this.campaignPicks?.open) {
+      this.upgradeOptions=this.campaignPicks.openCards(random=>this.upgradeChoices(random));
+      this.renderCards(); this.setMode('levelup'); return;
+    }
     this.rerolls=0;
     if (this.paceOn()) { this.lastPickAt = this.elapsed; this.forcePickNow = false; this.pickBatch = this.pendingLevels; this.pickBatchDone = 0; this.batchHint(); }
-    this.upgradeOptions = this.upgradeChoices();
-    if (this.chestPick && this.phasePlan) { this.chestPick = false; const k = this.upgradeOptions.findIndex((o, i) => i > 0 || o.kind === 'foundation'); this.upgradeOptions[k < 0 ? 2 : k] = chestCharmCard(this.phasePlan.chapter, () => this.grantCharm()); }
-    if (this.relics?.takeXiangguo()) { this.relicExtraPicks = 1; this.relicFreeRerolls = 1; (this.levelPanel.getByName('upgrade-points-hint') as Phaser.GameObjects.Text)?.setVisible(true).setText('相国印 · 本次可连选两张，免费换一批 1 次'); }
+    this.variantChest=!!this.phasePlan && this.campaignPicks?.node?.startsWith('首领宝箱/')===true;
+    this.upgradeOptions = this.openPickCards(); if(this.deferEmptyRefund())return;
+    if (!this.refundNode && this.chestPick && this.phasePlan) { this.chestPick = false; if(!this.variantChest){const k=this.upgradeOptions.findIndex((o,i)=>i>0||o.kind==='foundation');this.upgradeOptions[k<0?2:k]=chestCharmCard(this.phasePlan.chapter,()=>this.grantCharm());} }
+    if (!this.refundNode && this.relics?.takeXiangguo()) { this.relicExtraPicks = 1; this.relicFreeRerolls = 1; (this.levelPanel.getByName('upgrade-points-hint') as Phaser.GameObjects.Text)?.setVisible(true).setText('相国印 · 本次可连选两张，免费换一批 1 次'); }
     this.renderCards();
     this.setMode('levelup');
   }
@@ -3603,17 +4105,25 @@ export class GameScene extends Phaser.Scene {
   /** 换一批成功后扣次数 / 钱币。 */
   protected rerollSpent(cost:number):void{const free=!!this.phasePlan&&this.freeReroll;if(this.relicFreeRerolls>0)this.relicFreeRerolls--;else if(free)this.freeReroll=false;else{this.legion.food-=cost;this.rerolls++;}}
   private rerollUpgrades():void{
+    if(this.refundNode)return;
     if(this.mode!=='levelup')return;
     const cost=this.rerollCost();
     if(this.legion.food<cost)return;
+    if(this.campaignPicks){
+      const next=this.campaignPicks.reroll(random=>this.upgradeChoices(random));
+      if(!next){this.rerollButton?.setText('暂无可换');return;}
+      this.rerollSpent(cost);this.upgradeOptions=next;this.renderCards();return;
+    }
     const old=this.upgradeOptions.map(o=>o.id).sort().join('|');let options=this.upgradeOptions;
     for(let i=0;i<12;i++){options=this.upgradeChoices();if(options.map(o=>o.id).sort().join('|')!==old)break;}
     if(options.map(o=>o.id).sort().join('|')===old){this.rerollButton?.setText('暂无可换');return;}
     this.rerollSpent(cost);this.upgradeOptions=options;this.renderCards();
   }
   protected renderCards(): void {
+    if(!this.refundNode)this.buildVariants?.presented(this.upgradeOptions);
     if(this.rerollButton){const cost=this.rerollCost();this.rerollButton.setText(this.rerollLabel(cost)).setAlpha(this.legion.food>=cost?1:.5);if(this.legion.food>=cost)this.rerollButton.setInteractive({useHandCursor:true});else this.rerollButton.disableInteractive();}
 
+    if(this.refundNode)this.rerollButton?.setText('重整补选').disableInteractive().setAlpha(.6);
     for (let i = 0; i < this.cardViews.length; i += 1) {
       const view = this.cardViews[i];
       const option = this.upgradeOptions[i];
@@ -3643,9 +4153,12 @@ export class GameScene extends Phaser.Scene {
       view.rule.clear().lineStyle(1,accentLight,.4).lineBetween(rx0,ruleY,rx1,ruleY).fillStyle(accentLight,.8).fillRect((rx0+rx1)/2-3,ruleY-3,6,6);
       view.desc.setY(ruleY+(IS_DESKTOP?10:7));
       // 说明正文：数字高亮、自己换行；放不下就逐级缩字号（最小 13）
-      { const INK=GameScene.INK_LEVELUP,maxH=IS_DESKTOP?view.h-246:view.h-104;let size=IS_DESKTOP?16:17;
+      { const INK=GameScene.INK_LEVELUP;
+        const maxH=isEnglish()?view.h/2-(IS_DESKTOP?42:32)-view.desc.y:IS_DESKTOP?view.h-246:view.h-104;
+        let size=IS_DESKTOP?16:17;
         const style=(sz:number)=>({maxW:IS_DESKTOP?view.w-40:view.w-122,size:sz,lineSpacing:IS_DESKTOP?3:5,family:FONT,color:INK?'#33281d':IS_DESKTOP?'#e8d8b2':'#dacfba',hi:INK?'#8a2a1c':'#ffd76a',stroke:INK?'#efe4c9':'#120904',strokeW:IS_DESKTOP?2:0,align:(IS_DESKTOP?'center':'left') as 'center'|'left'});
         let hgt=layoutRich(this,view.rich,plain,style(size));while(hgt>maxH&&size>13){size--;hgt=layoutRich(this,view.rich,plain,style(size));}
+        if(isEnglish())view.rich.setScale(Math.min(1,maxH/Math.max(1,hgt)));
         view.rich.setPosition(view.desc.x,view.desc.y).setVisible(true).setData('size',size).setData('h',hgt).setData('maxH',maxH); }
       { const sc=SCOPE_BADGE[cardScope(option)];view.scope.setText(sc.text).setBackgroundColor(sc.bg).setColor(sc.color).setVisible(true); }
       let tagText = '被动';
@@ -3657,7 +4170,8 @@ export class GameScene extends Phaser.Scene {
       }
       view.tag.setText(view.rare&&option.kind==='treasure'?'✦ '+tagText:tagText);
       // 流派说明较长时（电脑布局卡片较窄）整体缩小，不超出卡面。
-      view.tag.setScale(1);if(view.tag.width>view.w-20)view.tag.setScale((view.w-20)/view.tag.width);
+      const tagRoom = !IS_DESKTOP && isEnglish() ? view.w / 2 - 14 - view.tag.x : view.w - 20;
+      view.tag.setScale(Math.min(1, tagRoom / Math.max(1, view.tag.width)));
       const categoryStyle:Record<UpgradeOption['kind'],{bg:string;color:string}>={
         tactic:{bg:'#345650',color:'#c6edce'},treasure:{bg:'#67502c',color:'#ffe2a0'},weapon:{bg:'#584729',color:'#ffe6a4'},martial:{bg:'#285448',color:'#9ce1c8'},
         attribute:{bg:'#354b5b',color:'#b9dcf0'},potion:{bg:'#63402d',color:'#ffd0a0'},
@@ -3719,34 +4233,47 @@ export class GameScene extends Phaser.Scene {
   protected upgradeCardShown(i: number): boolean { const v = this.cardViews?.[i]; return !v || this.mode !== 'levelup' || v.root.alpha >= .5; }
   protected chooseUpgrade(index: number): void {
     if(this.mode==='bossloot'){
-      const option=this.upgradeOptions[index],done=this.lootContinue;if(!option||!done)return;
+      const option=this.upgradeOptions[index],done=this.lootContinue;if(!option||!done || option.available?.()===false)return;
       this.lootContinue=null;this.upgradeOptions=[];option.apply(this.player,this.player.weapons,this.player.growth);this.artEffects.show(5,this.player.x,this.player.y-10,80,this.combatNow,450);done();return;
     }
     if (this.mode !== 'levelup' || this.pendingLevels <= 0) return;
     const option = this.upgradeOptions[index];
-    if (!option) return;
+    if (!option || option.available?.()===false || option.variantId && !this.buildVariants?.candidates().includes(option.variantId)) return;
+    if (this.campaignPicks && !this.campaignPicks.claim(option)) return;
     let growthNotice = '';
     if (option.kind === 'potion') {
       growthNotice = option.id === 'potion_rejuvenation'
         ? `回春丹 · 恢复 ${Math.round(Math.max(0, Math.min(this.player.maxHp - this.player.hp, Math.round(this.player.maxHp * .3))))} 生命`
         : '狂战丹 · 伤害与攻速提升 10 秒';
     }
-    const remaining = this.upgradeOptions.filter((_o, k) => k !== index);
+    let remaining = this.upgradeOptions.filter((_o, k) => k !== index);
     this.upgradeOptions = []; // 先消费选项，防止重复点击旧卡。
     // 2026-11-17 用户：「奖励的回春丹可以存着」——药囊有空位就收进药囊（Q / 用药钮使用，回复 30% 生命），满了才立即回复
     if (option.id === 'potion_rejuvenation' && this.supplies && this.supplies.pouch.length < POUCH_MAX) {
       this.supplies.pouch.push({ amount: Math.round(this.player.maxHp * .3), texture: this.textures.exists('heal_props') ? 'heal_props' : 'healing_potion', frame: this.textures.exists('heal_props') ? 1 : undefined, name: '回春丹' });
       growthNotice = '回春丹 · 已收入药囊（Q 使用）';
     } else
-    option.apply(this.player, this.player.weapons, this.player.growth);
+    if(this.refundNode){
+      if(!respecPick(this.player,option))return;
+      this.refundWaiting=Math.max(0,this.refundWaiting-1);
+    }else option.apply(this.player, this.player.weapons, this.player.growth);
+    if(this.campaignPicks){
+      this.events.emit('campaign-pick',option.resultLabel ?? option.name);
+      remaining=this.campaignPicks.remaining();
+    }
     // 相国印：这次升级还能再选一张（剩下的卡里挑）
     if (this.relicExtraPicks > 0 && remaining.length) { this.relicExtraPicks--; this.upgradeOptions = remaining; this.renderCards(); (this.levelPanel.getByName('upgrade-points-hint') as Phaser.GameObjects.Text)?.setText('相国印 · 再选一张'); if (growthNotice) this.pendingGrowthNotices.push(growthNotice); return; }
     this.relicExtraPicks = 0; this.relicFreeRerolls = 0;
+    if(!this.variantChest&&!this.refundNode)this.buildVariants?.completePick();
+    this.campaignPicks?.finish();
+    this.variantChest=false;
     this.pendingLevels -= 1; if (this.militaryPending > 0) this.militaryPending--;
     if (this.paceOn() && this.pendingLevels > 0 && !this.over) {
       // 连选：不关面板、不再响升级音，换一批继续选
       this.pickBatchDone++; this.pickBatch = Math.max(this.pickBatch, this.pickBatchDone + this.pendingLevels); this.rerolls = 0;
-      this.upgradeOptions = this.upgradeChoices(); this.renderCards(); this.batchHint();
+      this.variantChest=!!this.phasePlan && this.campaignPicks?.node?.startsWith('首领宝箱/')===true;
+      if(this.variantChest)this.chestPick=false;
+      this.upgradeOptions = this.openPickCards(); if(this.deferEmptyRefund())return; this.renderCards(); this.batchHint();
       if (growthNotice) this.pendingGrowthNotices.push(growthNotice);
       return;
     }
@@ -3893,17 +4420,35 @@ export class GameScene extends Phaser.Scene {
   }
 
   protected scheduleRecruit(): void {
-    if (this.over) return;
+    if (this.over || this.resting) return;
+    if (!mechOpen('squad')) {
+      if (this.chapter.id === 'huangjin' && this.chapter.stage === 2 && this.chasingBosses.some(boss => boss.stage === 1)) {
+        this.pursuitRecruitWave ??= this.waveIndex;
+      }
+      return;
+    }
     if (this.mode === 'none') this.openRecruit();
     else this.pendingRecruit = true;
   }
 
-  protected openRecruit(): void {
+  private openPursuitRecruit(): boolean {
+    const wave = this.pursuitRecruitWave;
+    if (wave === null || this.mode !== 'none' || this.resting || this.over || !this.player.alive || this.trailingBoss || !mechOpen('squad')) return false;
+    if (this.pendingRecruit) this.openRecruit();
+    else {
+      this.pursuitRecruitWave = null;
+      this.openRecruit(wave);
+    }
+    return this.freeRecruit;
+  }
+
+  protected openRecruit(wave = this.waveIndex): void {
     if (!mechOpen('squad')) { this.pendingRecruit = false; return; } // 玩法逐章解锁：部曲 1-2 开放（data/mechanicUnlocks.ts）
-    if (this.waveIndex <= 0 || this.resting || this.recruitedWaves.has(this.waveIndex)) { this.pendingRecruit = false; return; }
+    if (wave <= 0 || this.resting || this.recruitedWaves.has(wave)) { this.pendingRecruit = false; return; }
     if (this.mode !== 'none') { this.pendingRecruit = true; return; }
     this.pendingRecruit = false; this.freeRecruit = true;
-    const start = Math.max(0, this.waveIndex - 1) * 3;
+    this.activeRecruitWave = wave;
+    const start = Math.max(0, wave - 1) * 3;
     // 支援招兵只出现军营已解锁的兵种（营寨未开放的新档军营 1 级，即基础三种）
     const pool=unlockedTroopKinds();
     this.recruitOptions = Array.from({ length: 3 }, (_, i) => ({ kind: pool[(start + i) % pool.length], upgrade: false }));
@@ -3921,12 +4466,11 @@ export class GameScene extends Phaser.Scene {
       if (ok) this.renderRecruit();
       return;
     }
-    if (this.mode !== 'recruit' || !this.freeRecruit || train || this.recruitedWaves.has(this.waveIndex) || !this.recruitOptions.some(o => o.kind === kind)) return;
+    if (this.mode !== 'recruit' || !this.freeRecruit || train || this.recruitedWaves.has(this.activeRecruitWave) || !this.recruitOptions.some(o => o.kind === kind)) return;
     this.legion.arriveFrom = this.recruitEntryPoint(); // 援兵从场外跑来入列（用户 2026-11-17）
-    if (this.legion.recruit(kind, this.legion.freeRecruitCount, true)) { // freeRecruitCount 开招兵时已含统御·募众
-      if(this.waveIndex%2===0){const id=this.player.hp<this.player.maxHp?'rejuvenation':'berserk';this.player.growth.usePotion(id,this.player,this.combatNow);this.showGrowthNotice(id==='rejuvenation'?'整军奖励 · 回春丹':'整军奖励 · 狂战丹');}
-      this.recruitedWaves.add(this.waveIndex); this.freeRecruit = false; this.recruitOptions = [];
-      this.resumePendingChoices();
+    if (this.legion.recruit(kind, this.legion.freeRecruitCount, true, false, this.legionUI.reinforcementTeam)) {
+      if(this.activeRecruitWave%2===0){const id=this.player.hp<this.player.maxHp?'rejuvenation':'berserk';this.player.growth.usePotion(id,this.player,this.combatNow);this.showGrowthNotice(id==='rejuvenation'?'整军奖励 · 回春丹':'整军奖励 · 狂战丹');}
+      this.finishRecruitOffer();
     }
   }
 
@@ -3967,12 +4511,18 @@ export class GameScene extends Phaser.Scene {
   static readonly RECRUIT_POTION_HEAL = .3;
   /** 战地招募选「血药」：代替本波的免费招兵，立即回血，然后继续战斗。 */
   protected takeRecruitPotion(): void {
-    if (this.mode !== 'recruit' || !this.freeRecruit || this.recruitedWaves.has(this.waveIndex) || !canOfferRejuvenation(this.player)) return;
+    if (this.mode !== 'recruit' || !this.freeRecruit || this.recruitedWaves.has(this.activeRecruitWave) || !canOfferRejuvenation(this.player)) return;
     const amount = Math.round(this.player.maxHp * GameScene.RECRUIT_POTION_HEAL);
     this.player.heal(amount);
     this.sfx.play('recruit');
     this.showGrowthNotice('血药 · 回复生命 ' + amount);
-    this.recruitedWaves.add(this.waveIndex); this.freeRecruit = false; this.recruitOptions = [];
+    this.finishRecruitOffer();
+  }
+
+  private finishRecruitOffer(): void {
+    this.recruitedWaves.add(this.activeRecruitWave);
+    this.freeRecruit = false;
+    this.recruitOptions = [];
     this.resumePendingChoices();
   }
 
@@ -4005,6 +4555,13 @@ export class GameScene extends Phaser.Scene {
     try {await openBattleCheckpoint(this.scene.key);}
     finally {this.openingRestCheckpoint=false;}
     if(!this.sys.isActive() || !this.resting || this.mode!=='rest')return;
+    if(this.sortieIntel){
+      const draft=this.registry.get(INTEL_DRAFT) as SortieIntel|undefined;
+      if(draft?.arc===this.sortieIntel.arc && draft.stage===this.sortieIntel.stage){
+        this.loadSortieIntel();
+        if(this.sortieIntel)this.fortunes?.selectBeforeBattle(this.sortieIntel.id);
+      }else rememberSortieIntel(this.sortieIntel);
+    }
     this.preCamp = false; this.resting = false; this.restIntroPlayed = false; if (this.campUI) this.campUI.preBattle = undefined;
     this.setMode('none');
     const after = this.preCampAfter; this.preCampAfter = null; after?.();
@@ -4065,7 +4622,7 @@ export class GameScene extends Phaser.Scene {
     if (button === PAD.BACK && this.mode === 'none' && !this.over) { this.openBattleBag(); return true; }
     if (this.mode === 'none' && !this.over) {
       if (button === PAD.X) { this.usePotion(); return true; }
-      if (button === PAD.Y) { if (!this.legionOrderOverride()) this.legion.cycleOrder(); return true; }
+      if (button === PAD.Y) { if (!this.legionOrderOverride()) this.cycleSquadStance(); return true; }
       // RB：轮流锁定附近的敌营 / 粮草（由近到远）；LB：取消锁定
       if (button === PAD.RB) { const list = this.padTargets().sort((a, b) => a.dist - b.dist); if (!list.length) return false; const i = list.findIndex(t => t.current); this.padClearTargets(); list[(i + 1) % list.length].select(); return true; }
       if (button === PAD.LB) { this.padClearTargets(); return true; }
@@ -4170,7 +4727,14 @@ export class GameScene extends Phaser.Scene {
 
   private updateRelicWaves():void{
     if(!this.relicWaveGfx)return;const g=this.relicWaveGfx;g.clear();
-    for(let i=this.relicWaves.length-1;i>=0;i--){const r=this.relicWaves[i],p=(this.combatNow-r.at)/240;if(p>=1||this.over){this.relicWaves.splice(i,1);continue;}if(HINT_MOCK)continue;g.lineStyle(2,0xe9ca83,(1-p)*.8).strokeCircle(r.x,r.y,110).lineStyle(1,0xffe5b0,(1-p)*.65).strokeCircle(r.x,r.y,110*(.35+.65*p));}
+    for(let i=this.relicWaves.length-1;i>=0;i--){
+      const r=this.relicWaves[i],p=(this.combatNow-r.at)/240;
+      if(p>=1||this.over){this.relicWaves.splice(i,1);continue;}
+      if(HINT_MOCK)continue;
+      const paint=fieldPaintFor(g), size=220*(.35+.65*p);
+      paint.stamp('ring',r.x,r.y,220,220,0,(1-p)*.8,0xe9ca83);
+      paint.stamp('spin',r.x,r.y,size,size,0,(1-p)*.65,0xffe5b0);
+    }
   }
   /** 末位首领已倒、宝箱还没捡：暂停刷兵 / 敌营出兵。 */
   protected get awaitingChest():boolean{return this.bossKilled&&this.bossChests.some(c=>!c.done);}
@@ -4188,12 +4752,12 @@ export class GameScene extends Phaser.Scene {
   }
   /** 宝箱里只有首领遗珍（用户 2026-11-17「首领宝箱只给首领遗珍」；道具系统发放，见 ItemDrops.claimBossRelic）。 */
   protected grantBossChest():ChestLoot[]{
-    if(this.phasePlan)this.chestPick=true; // 首领宝箱那次三选一固定一张信物（wave-progression-redesign §4.5）
+    if(this.phasePlan&&!this.campaignPicks)this.chestPick=true; // 首领宝箱那次三选一固定一张信物（wave-progression-redesign §4.5）
     const out:ChestLoot[]=[];
     if(this.dual){const keep=this.parley;for(const x of this.dual.entries)if(x.done==='killed'&&x.parley&&x.parley!==keep){this.parley=x.parley;this.parleyExecuteRewards(out);}this.parley=keep;
       const item=this.itemDrops?.rollBossItem()??rollItem('blue');addItems([item]);out.push({name:itemName(item),desc:'双将宝箱 · 额外兵装 · 已入行囊',tag:'双将'});}
     this.parleyExecuteRewards(out);
-    this.ensurePicks(this.campaignReplay?PICK_GUARANTEE.side:this.pickCap(),true);
+    this.ensurePicks(this.campaignReplay?PICK_GUARANTEE.side:this.pickCap(),true,'首领宝箱');
     const item=this.itemDrops?.claimBossRelic();
     if(item){const rd=relicDef(item.base),sp=rd?.special?SPECIALS[rd.special as keyof typeof SPECIALS]:undefined;out.push({name:itemName(item),desc:sp?sp.name+'：'+sp.desc:(rd?.lore??'额外兵装 · 结算后入行囊'),tag:rd?'首领遗珍 · 结算后入行囊':'兵装'});}
     this.artEffects.show(5,this.player.x,this.player.y-10,80,this.combatNow,450);
@@ -4234,7 +4798,7 @@ export class GameScene extends Phaser.Scene {
     const notes: string[] = [];
     for (const l of lines) {
       const t = l.replace(/\s{2,}/g, ' ');
-      if (/^(首次通关|随行|获得坐骑|乱世首通|屯田供粮|城池产出|流寇未平|成都归入|速攻破城|撤军收场|城内要点 |城池尚在)/.test(l)) notes.push(t);
+      if (/^(乌巢战况|首次通关|随行|获得坐骑|乱世首通|屯田供粮|城池产出|流寇未平|成都归入|速攻破城|撤军收场|城内要点 |城池尚在)/.test(l)) notes.push(t);
       else if (/^营寨 · 农田 \+\d+ · /.test(l)) { const rest = t.replace(/^营寨 · 农田 \+\d+ · /, ''); if (rest !== '口粮 −0') notes.push('营寨 · ' + rest); }
       else if (/^缴获兵装/.test(l) && /测试战斗不入行囊|败退遗失/.test(l)) notes.push('兵装' + (l.match(/· (测试战斗不入行囊|败退遗失 \d+ 件)/)?.[1] ?? ''));
     }
@@ -4306,7 +4870,12 @@ export class GameScene extends Phaser.Scene {
    * 战斗模式回到 none 且没有待选时调 go；有待选就立刻开三选一（开不出来——例如没有可选项——就不等）。场景关闭时撤掉监听。
    */
   protected afterPendingPicks(go:()=>void):void{
-    const ready=():boolean=>{if(this.over||!this.sys.isActive())return true;if(this.mode!=='none')return false;if(this.pendingLevels>0){this.forcePickNow=true;this.openUpgrade();return this.mode==='none';}return true;};
+    const ready=():boolean=>{
+      if(this.over||!this.sys.isActive())return true;
+      if(this.mode!=='none')return false;
+      if(this.pendingLevels>0){this.forcePickNow=true;this.openUpgrade();if(this.mode!=='none')return false;}
+      return !this.openPursuitRecruit();
+    };
     if(ready()){if(this.sys.isActive())go();return;}
     const off=():void=>{this.events.off('postupdate',poll);this.events.off('shutdown',off);};
     const poll=():void=>{if(!ready())return;off();if(this.sys.isActive())go();};
@@ -4345,10 +4914,16 @@ export class GameScene extends Phaser.Scene {
   private clearChasingBosses():void{for(const t of this.chasingBosses){t.battle?.clear();t.huaxiong?.clear();t.xurong?.clear();t.label.destroy();}this.chasingBosses=[];}
   private advanceFrontline():void{
     const boss=this.boss,stage=this.battleStage();if(!boss?.active||stage>=3||!this.frontlineBoss())return;
+    this.pursuitRecruitWave = null;
+    this.pendingRecruit = false;
+    this.clearFieldWarbands();
     const name=this.chapter.bossName,label=this.add.text(boss.x,boss.y-100,name+' · 追兵',{fontFamily:FONT,fontSize:'15px',color:'#f0c58b',stroke:'#21160e',strokeThickness:3,resolution:2}).setOrigin(.5).setDepth(100);
     this.chasingBosses.push({enemy:boss,life:boss.spawnId,stage,name,battle:this.yellow,huaxiong:this.huaxiong,xurong:this.xurong,label});
     const next=(stage+1) as 2|3,west=this.chapter.id==='hulao';
     this.chapter=getBattleChapter(this.chapter.id,west?undefined:next,west?next:undefined);this.runConfig={...this.runConfig,stage:west?undefined:next,westStage:west?next:undefined};
+    this.updateArrowShieldScope();
+    this.buildVariants?.nextStage();this.variantHud?.clearTransient();this.variantStep=undefined;
+    if(this.journal)this.journal=new CampaignJournal(this.legion.dead);
     // 首领追击转下一关：先把本关没补完的保底补上（军略留在队列里），再给下一关重新计数
     this.ensurePicks(this.campaignReplay?PICK_GUARANTEE.side:this.pickCap(),true);this.picksGiven=0;this.lastPickAt=-1e9;this.frontlineStarts.set(next,this.combatNow);this.setupObjective();this.elapsed=0;this.waveIndex=0;this.boss=null;this.bossSpawned=false;this.bossWarned=false;this.bossKilled=false;this.firstBossAt=-1;this.bossShield=0;this.bossPhase2=false;this.bossEnergy=0;this.recruitedWaves.clear();this.spawnTimer=.2;this.huaxiong=null;this.xurong=null;this.zhangjiao?.clear();this.zhangjiao=null;
     this.yellow=west?null:new YellowBattle({scene:this,player:this.player,army:this.legion,enemies:this.enemies,move:(e,nx,ny,dt)=>this.advanceEnemy(e,nx,ny,dt),spawn:(def,x,y)=>this.spawnEnemy(def.kind,x,y,1,true,def)},next);
@@ -4359,7 +4934,12 @@ export class GameScene extends Phaser.Scene {
     const br=frontlineBreather(CHAPTER_INDEX[this.hardKey()]??0);
     if(br){this.player.heal(this.player.maxHp*br.heal);this.player.invulnUntil=Math.max(this.player.invulnUntil,this.combatNow+br.invulnMs);this.frontlineBreaths++;this.showWaveBanner(name+'追来',true,`战线推进 · ${this.chapter.name} · 回复 ${Math.round(br.heal*100)}% 生命、${br.invulnMs/1000} 秒无敌`);}
     else this.showWaveBanner(`第 1/${waves.length} 波 · ${first.name}`,true,`战线推进 · ${this.chapter.name} · 第 1/${waves.length} 波`);
-    const march=this.add.graphics().setScrollFactor(0).setDepth(DEPTH.overlay-12);this.tweens.addCounter({from:0,to:1,duration:1100,onUpdate:t=>{const p=t.getValue()??0;march.clear().lineStyle(2,0xd5ae6b,Math.sin(p*Math.PI)*.45);for(let i=0;i<5;i++){const x=(p*GAME_WIDTH+i*GAME_WIDTH/5)%GAME_WIDTH;march.lineBetween(x-10,GAME_HEIGHT*.3,x,GAME_HEIGHT*.3+8).lineBetween(x,GAME_HEIGHT*.3+8,x-10,GAME_HEIGHT*.3+16);}},onComplete:()=>march.destroy()});
+    const march = Array.from({length:5}, () => this.add.image(0, GAME_HEIGHT * .3 + 8, FIELD_PAINT, 'arrow')
+      .setDisplaySize(34, 9).setScrollFactor(0).setDepth(DEPTH.overlay - 12).setTint(0xffdf99).setAlpha(0));
+    this.tweens.addCounter({from:0, to:1, duration:1100, onUpdate:t => {
+      const p = t.getValue() ?? 0;
+      march.forEach((arrow, i) => arrow.setX((p + i / march.length) % 1 * GAME_WIDTH).setAlpha(Math.sin(p * Math.PI) * .65));
+    }, onComplete:() => march.forEach(arrow => arrow.destroy())});
   }
   protected checkEnd(): void {
     if (this.over) return;
@@ -4368,7 +4948,7 @@ export class GameScene extends Phaser.Scene {
       return;
     }
     // 第六波 Boss 战不再限时：Boss 出现后只有击杀或玩家死亡结束
-    if (!this.bossSpawned && (this.objective ? this.objective.failed || this.elapsed >= this.objective.o.limit : this.elapsed >= chapterBossTime(this.chapter) + 60)) this.finish(false, 'timeout');
+    if (!this.wuchao && !this.bossSpawned && (this.objective ? this.objective.failed || this.elapsed >= this.objective.o.limit : this.elapsed >= chapterBossTime(this.chapter) + 60)) this.finish(false, 'timeout');
   }
 
   /** 掉落按的章节（1–12）：章节场景按场景；攻城、军情、挑战关等不属于某章的，按已开放的章节数（2026-11-19 掉落品质随章节，data/items.ts lootBand）。 */
@@ -4462,6 +5042,7 @@ export class GameScene extends Phaser.Scene {
   protected onHeroLevelUp(gained: number): void {
     const g = this.player.growth, id = this.runConfig.character;
     const fromLv = this.heroLv, pts = attributePointsBetween(fromLv, this.player.level); // 2026-11-19：Lv25 后每 2–3 级才给 1 点（三选一照给）
+    this.campaignPicks?.enqueue('武将等级',gained,fromLv+1);
     this.heroLv = this.player.level; this.picksGiven += gained; this.pendingLevels += gained; g.attrMax = attributeCap(this.player.level); g.heroLevel = this.player.level;
     this.player.heal(vigorHp(this.player.level) - vigorHp(fromLv)); // 体魄：升级多出的生命上限直接补满这一截
     const room = (Object.values(g.attributes) as number[]).reduce((n, v) => n + g.attrMax - v, 0) - g.unallocated;
@@ -4471,15 +5052,18 @@ export class GameScene extends Phaser.Scene {
   }
   /** 本关保底：三选一次数不够 target 时补「军略」（同一个三选一，不给属性点）。 */
   /** 主线每关保底次数：五段关 = 段数（3 / 4 / 5），其余照旧。 */
-  protected pickCap(): number { return this.phasePlan ? this.phasePlan.phases.length : PICK_GUARANTEE.main; }
+  protected pickCap(): number { return this.wuchao ? planLen(this.wuchao.original) : this.phasePlan ? this.phasePlan.phases.length : PICK_GUARANTEE.main; }
   /** 进第 2…n 段时至少补到的次数（五段关 1 / 2 / 3 / 4，首领宝箱补到 pickCap）。 */
-  protected pickWaves(): readonly number[] { return this.phasePlan ? PHASES.picks.waves.slice(0, this.phasePlan.phases.length - 1) : this.paceOn() ? PICK_PACE.waves : PICK_GUARANTEE.waves; }
+  protected pickWaves(): readonly number[] { return this.wuchao ? PHASES.picks.waves : this.phasePlan ? PHASES.picks.waves.slice(0, this.phasePlan.phases.length - 1) : this.paceOn() ? PICK_PACE.waves : PICK_GUARANTEE.waves; }
   private phaseCaption(k: PhaseKind): string { return k === 'vanguard' ? '先锋' : k === 'elite' ? '精锐来袭' : k === 'event' ? '伏兵四起' : k === 'lieutenant' ? '副将出阵' : k === 'surge' ? '大军压境' : '首领将至'; }
   /** 主线关才套用五段：攻城 / 守城 / 军情 / 挑战、带关卡目标的关、开场即首领的关不套。 */
   /** 本关自己的段落表（不套五段时间轴）；progress = 段落按 phaseProgress() 推进。null = 五段。 */
   protected customPhases(_plan: PhasePlan): { phases: StagePhase[]; progress?: boolean } | null { return null; }
   /** 按进度推进的关：现在该在第几段。 */
-  protected phaseProgress(): number | null { return null; }
+  protected phaseProgress(): number | null {
+    if (!this.wuchao) return null;
+    return this.mode !== 'none' || this.over || !this.player.alive ? this.waveIndex : this.wuchao.phase(this.elapsed);
+  }
   protected phaseEligible(): boolean {
     const c = this.chapter, k = this.scene.key;
     if (/Siege|Intel|Lubu|Dev/.test(k) || c.bossAtStart || c.objective || !c.waves?.length) return false;
@@ -4489,16 +5073,20 @@ export class GameScene extends Phaser.Scene {
   /** 每帧检查：本关的 chapter 换了（开局、子类换关、战线推进）就重排段落。 */
   private applyPhases(): void {
     if (this.chapter === this.phasedFor) return;
+    if(this.sortieIntel && (this.sortieIntel.arc!==this.hardKey() || this.sortieIntel.stage!==this.hardStage()))this.loadSortieIntel();
     this.phaseRunner?.clear(); this.battleTrack?.destroy(); this.phaseRunner = null; this.battleTrack = null; this.phasePlan = null;
     // 换关（战线推进 / 子类换关）：上一关的机缘事件与本关增益一并撤掉
     this.fortunes?.clear(); this.fortunes = null; this.fortuneQueue = []; this.fortuneTaken = {}; if (this.player) clearStageBuffs(this.player); this.resetStageCards();
     if (this.phaseEligible()) {
-      const base = this.chapter, plan0 = buildPhasePlan(this.hardKey(), this.hardStage(), base.waves, base.bossName), cp = this.customPhases(plan0), plan = cp ? withPhases(plan0, cp.phases, cp.progress) : plan0, g = base.growth; // 自定段落表（9-3 / 7-3）
+      const base = this.chapter, plan0 = this.wuchao?.original ?? buildPhasePlan(this.hardKey(), this.hardStage(), base.waves, base.bossName);
+      const cp = this.wuchao ? { phases: this.wuchao.phases, progress: true } : this.customPhases(plan0);
+      const plan = cp ? withPhases(plan0, cp.phases, cp.progress) : plan0, g = base.growth;
       this.chapter = { ...base, waves: plan.waves, pace: phasedPace(base.pace, chapterBossTime(base), plan.bossAt), growth: { hp: g?.hp ?? 1, damage: g?.damage ?? 1, bossHp: (g?.bossHp ?? 1) * PHASES.bossHpMul(plan.chapter, planLen(plan)) } };
       this.phasePlan = plan;
       BuildState.rankCap = BuildState.rankCapFor(plan.chapter); BuildState.slotCap = BuildState.slotCapFor(plan.chapter); RunGrowth.extraCap = RunGrowth.extraCapFor(plan.chapter); WEAPON_OVER.cap = WEAPON_OVER.capFor(plan.chapter); // 永久成长分章：精研 Lv4 / 5、第 7 格、武艺精熟
       const hard = (n: number) => this.hardMode ? n : 1;
       this.phaseRunner = new StagePhaseRunner({
+        redirectAmbush: slots => this.fortunes?.beaconAmbush(slots) || this.redirectAmbush(slots),
         scene: this, player: () => this.player, elapsed: () => this.elapsed,
         spawn: (kind, x, y, def) => this.spawnEnemy(kind, x, y, def ? 1 : this.chapter.hpScale(this.elapsed), true, def),
         def: kind => this.chapter.enemies[kind],
@@ -4506,26 +5094,54 @@ export class GameScene extends Phaser.Scene {
         bossHp: () => this.chapter.enemies.boss.hp * (this.chapter.growth?.bossHp ?? 1) / PHASES.bossHpMul(plan.chapter, planLen(plan)) * PHASES.lieutenantHp.bossRef * hard(HARD_MODE.bossHp),
         growthHp: () => (this.chapter.growth?.hp ?? 1) * hard(HARD_MODE.enemyHp),
         banner: (t, d, c) => this.showWaveBanner(t, d, c), sfx: k => this.sfx.play(k),
+        onLieutenantFault: this.wuchao ? reason => {
+          if (!this.wuchao) return;
+          this.wuchao.deputyFault = true;
+          console.warn('[Wuchao] Deputy unavailable at battle second', this.elapsed, reason);
+          this.showGrowthNotice('守将失联 · 依原军令接战');
+        } : undefined,
         onLieutenantDown: (name, x, y) => {
+          if (this.wuchao) this.wuchao.deputyDown = true;
           this.showWaveBanner(name + ' 授首', false, '副将倒下 · 军略 +1'); this.sfx.play('gong');
           for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; this.spawnGem(x + Math.cos(a) * 26, y + Math.sin(a) * 16, 4); }
-          if (this.phasePlan) this.ensurePicks(this.phasePlan.phases.length - 1);
+          if (this.phasePlan && !this.wuchao) this.ensurePicks(this.phasePlan.phases.length - 1);
           this.battleHeal?.onLieutenantDown(x, y); // 副将必掉一份军中伤药
           this.bountyLieutenant();
         },
       }, plan);
-      this.battleTrack = new BattleTrack(this, plan);
+      this.battleTrack = this.wuchao ? null : new BattleTrack(this, plan);
       // 战况线贴着屏幕上沿：计时器、关名往下挪一截（不和战况线叠）
       this.hudTexts.timer.setY(BattleTrack.HEIGHT + 3); this.hudTexts.chapter.setY(BattleTrack.HEIGHT + 33);
+      const routeBoxes:FlowBox[]=[]; let routeFrame=-1;
       this.fortunes = !mechOpen('fortune') || plan.chapter === 1 ? null : new BattleFortunes({ // 玩法逐章解锁：战场机缘 2-1 开放；第一章（v2）一律没有机缘
         scene: this, player: () => this.player, elapsed: () => this.elapsed, chapter: () => plan.chapter,
         // 远处刷点：夹进场地、挪出墙 / 营栅 / 房子，再避开水与树（2026-11-19 用户「不可以太近……不刷进墙里」）
         place: (x, y) => this.fieldPlace(x, y),
+        routePlace: (x,y) => {
+          const p=this.fieldPlace(x,y);
+          if(routeFrame!==this.combatNow){
+            routeFrame=this.combatNow; routeBoxes.length=0; this.supplies?.appendNavigationBoxes(routeBoxes);
+          }
+          return freeSpawn(routeBoxes,p.x,p.y,16,this.player);
+        },
         spawn: (kind, x, y) => this.spawnEnemy(kind, x, y, this.chapter.hpScale(this.elapsed), true),
         officerTexture: () => this.chapter.enemies.elite.walkVisual?.texture ?? 'enemy_officer_walk_sheet',
         riderTexture: () => this.chapter.enemies.cavalry.walkVisual?.texture ?? 'enemy_cavalry_walk_sheet',
         banner: (t, d, c) => this.showWaveBanner(t, d, c), sfx: k => this.sfx.play(k),
         reward: (k, mult, x, y) => this.fortuneReward(k, mult, x, y),
+        courierOrder: this.wuchao ? () => this.wuchaoCourierOrder() : undefined,
+        fieldCourier: accept => this.fieldCourier(accept),
+        bounty: () => ({accepted: !!this.bounties.lieutenant, at: this.phaseRunner?.stats.lieutenantAt ?? -1,
+          target: this.enemies.find(e => e.active && this.phaseRunner?.isLieutenant(e))}),
+        decision: line => this.events.emit('campaign-decision',line),
+        nextPhase: after => {
+          const i=plan.phases.findIndex(p=>p.kind===after), next=plan.phases[i+1];
+          if(i<0 || plan.progress || !next || next.kind==='boss' || this.waveIndex!==i)return undefined;
+          next.start=Math.min(next.start,this.elapsed+8);
+          plan.waves[i+1].start=next.start;
+          this.battleTrack?.reposition();
+          return next.start;
+        },
         // 降将来投（systems/FortuneDefector.ts）：副将一档的试阵对手、跪降后撤下、本关临时随从、左下角对话卡
         duelist: (x, y) => this.phaseRunner?.spawnLieutenant(x, y) ?? this.spawnEnemy('elite', x, y, this.chapter.hpScale(this.elapsed), true),
         troopTexture: () => this.chapter.enemies.infantry.walkVisual?.texture ?? 'enemy_infantry_walk_sheet',
@@ -4534,10 +5150,10 @@ export class GameScene extends Phaser.Scene {
         joinAlly: (d, x, y) => this.joinDefector(d, x, y),
         card: (name, text) => { if (storyMode() !== 'off') showBarkCard(this, { side: 'left', name, text }); },
         overlay: () => this.mode !== 'none' || this.over,
-      }, plan);
+      }, this.wuchao?.original ?? plan, this.sortieIntel ? intelRandom(this.sortieIntel.seed,'fortunes') : Math.random, this.sortieIntel?.id);
       this.hudTexts.wave.setVisible(false);
     } else { this.hudTexts.wave.setVisible(true); this.hudTexts.timer.setY(22); this.hudTexts.chapter.setY(56); }
-    this.battleHeal?.setPlan(this.phasePlan);
+    this.battleHeal?.setPlan(this.wuchao?.original ?? this.phasePlan);
     this.phasedFor = this.chapter;
   }
   /** 新卡池（五段主线关才有）：战法位按章节概率换新卡（systems/LevelCards）。 */
@@ -4560,8 +5176,29 @@ export class GameScene extends Phaser.Scene {
   /** 新卡「名将来投」按哪一章的时代出人（缺省 = 新卡章节）。 */
   protected newCardEra(): number | undefined { return undefined; }
   /** 一次升级三选一的三张卡（基类：本命 / 武艺 + 战法 + 新卡替换位）。 */
-  protected upgradeChoices(): UpgradeOption[] { return buildUpgradeOptions(this.player, this.player.weapons, this.player.growth, this.newCardSource()); }
-  private newCardSource(): NewCardSource | undefined {
+  private deferEmptyRefund():boolean {
+    if(!this.refundNode||this.upgradeOptions.length)return false;
+    const deferred=this.campaignPicks!.deferSource('整军');
+    this.pendingLevels=Math.max(0,this.pendingLevels-deferred);
+    this.refundWaiting=Math.max(0,this.refundWaiting-deferred);
+    this.refundRetryAt=this.combatNow+15000;
+    this.setMode('none');
+    return true;
+  }
+  private openPickCards():UpgradeOption[] {
+    return this.campaignPicks?.openCards(random=>this.refundNode?respecOptions(this.player):this.upgradeChoices(random)) ?? this.upgradeChoices();
+  }
+  protected upgradeChoices(random = Math.random): UpgradeOption[] {
+    const cards=buildUpgradeOptions(this.player,this.player.weapons,this.player.growth,this.newCardSource(random),random);
+    if(this.variantChest && this.phasePlan){
+      let slot=cards.findIndex(o=>!o.coreSlot&&!o.protectedTacticSlot);
+      if(slot<0)slot=cards.findIndex(o=>!o.coreSlot);
+      if(slot>=0)cards[slot]=chestCharmCard(this.phasePlan.chapter,()=>this.grantCharm());
+      return cards;
+    }
+    return this.buildVariants?.offer(cards,random)??cards;
+  }
+  private newCardSource(random = Math.random): NewCardSource | undefined {
     const ch = this.newCardChapter(); if (ch === null) return undefined; const plan = { chapter: ch };
     const b = this.player.growth.build;
     return { replaceChance: NEW_CARDS.replaceChance(plan.chapter), draw: n => drawNewCards({
@@ -4572,10 +5209,11 @@ export class GameScene extends Phaser.Scene {
       general: (name, n, ms) => this.generalJoins(name, n, ms),
       gambleTaken: id => this.gambles.has(id), gamble: id => this.takeGamble(id),
       bountyOpen: id => this.bountyOpen(id), bounty: id => { this.bounties[id] = id === 'elites' ? { elites: 0 } : {}; this.showWaveBanner(BOUNTIES[id].name, false, '已接下 · ' + BOUNTIES[id].desc.split(String.fromCharCode(10))[0]); },
+      escortAvailable:()=>this.reinforcePush().escortAvailable,
       escort: (k, ms) => { this.reinforcePush().spawnEscortAt(this.player.x, this.player.y, k, ms); },
       addGrain: g => { this.legion.food += g; }, healFrac: f => this.player.heal(Math.round(this.player.maxHp * f)),
       manualSchools: () => SCHOOL_IDS.filter(s => b.canManual(s) && b.sources(s).tactics > 0), readManual: s => { if (b.canManual(s)) b.manuals.push(s); },
-    }, n) };
+    }, n, new Set(), random) };
   }
   /** 锦囊钮（右侧圆钮列，用药钮上方）：身上有锦囊才显示。 */
   private paintJinnang(): void {
@@ -4626,8 +5264,16 @@ export class GameScene extends Phaser.Scene {
   }
   /** 本命武器一击的基础伤害（锦囊火计 / 草船借箭按它算）。 */
   private weaponHit(): number { const w = this.player.weapons[0], d = w ? WEAPON_DEFS[w.id] : undefined; return (d ? d.damage(w!.level, this.player.stats) : 20) * this.player.growth.damageMultiplier(this.combatNow); }
+  private temporaryBuildEffects():string[] {
+    const effects=FORTUNE_BUFFS.filter(f=>this.fortuneTaken[f.id]).map(f=>f.name+' ×'+this.fortuneTaken[f.id]+' · '+f.desc.replace(/\n/g,'、'));
+    for(const id of this.gambles)effects.push(GAMBLES[id].name+' · '+GAMBLES[id].desc);
+    for(const id of Object.keys(BOUNTIES) as BountyId[])if(this.bounties[id])effects.push('悬赏 · '+BOUNTIES[id].name);
+    if(this.momentum.on)effects.push('战意 · '+this.momentum.stacks+'层');
+    if(this.jinnang)effects.push('锦囊 · '+JINNANG[this.jinnang].name);
+    return effects;
+  }
   private resetStageCards(): void {
-    this.momentum = { on: false, kills: 0, stacks: 0 }; this.gambles = new Set(); this.bounties = {}; this.chain = { until: 0, set: new Map(), sharing: false };
+    this.momentum = { on: false, kills: 0, stacks: 0 }; this.gambles = new Set(); this.bounties = {}; this.bountyClosed.clear(); this.chain = { until: 0, set: new Map(), sharing: false };
     this.arrows = { until: 0, absorbed: 0 }; this.chestPick = false; this.freeReroll = true; if (this.player?.growth) this.player.growth.stageDesperate = 0;
   }
   /** 名将来投：一队义军 + 领头的名将名牌（本关）。 */
@@ -4647,10 +5293,10 @@ export class GameScene extends Phaser.Scene {
     P.hp = Math.min(P.hp, P.maxHp); buildVfx(this).emit(id === 'allin' ? 'heavy' : id === 'beiwei' ? 'bulwark' : 'skirmish', P.x, P.y - 10, this.combatNow, 150, 0, 700, true); this.showWaveBanner('赌命 · ' + GAMBLES[id].name, true, GAMBLES[id].desc.split(String.fromCharCode(10)).join('，'));
   }
   private bountyOpen(id: BountyId): boolean {
-    if (this.bounties[id]) return false;
-    if (id === 'elites') return true;
+    if (this.bounties[id] || this.bountyClosed.has(id) || this.bossKilled) return false;
+    if (id === 'elites') return !this.bossSpawned;
     const plan = this.phasePlan, li = plan ? plan.phases.findIndex(p => p.kind === 'lieutenant') : -1;
-    return li >= 0 && this.waveIndex < li;
+    return li >= 0 && this.waveIndex < li && (this.phaseRunner?.stats.lieutenantAt ?? -1)<0;
   }
   private grantCharm(): string {
     // 品质按掉落段的首领那一行（2026-11-19 平衡：原来第九章起悬赏必橙，比首领掉落还好；data/items.ts lootBand / LOOT_CAP）
@@ -4661,11 +5307,16 @@ export class GameScene extends Phaser.Scene {
     const m = this.momentum, M = NEW_CARDS.momentum;
     if (m.on && m.stacks < M.max && ++m.kills % M.per === 0) { m.stacks++; applyStageBuff(this.player, s => { s.damageMul *= 1 + M.step; }); }
     const b = this.bounties.elites;
-    if (b && b.elites !== undefined && enemy.kind === 'elite' && ++b.elites >= 8) { b.elites = undefined; this.legion.food += 60; this.grantCharm(); this.showWaveBanner('悬赏 · 破锐 达成', false, '信物一件'); }
+    if (b && b.elites !== undefined && enemy.kind === 'elite' && ++b.elites >= 8) { b.elites = undefined; this.bountyClosed.add('elites'); this.legion.food += 60; this.grantCharm(); this.showWaveBanner('悬赏 · 破锐 达成', false, '信物一件'); }
   }
   /** 每帧：草船借箭到期放箭雨；悬赏斩将计时。 */
   private tickStageCards(): void {
     const now = this.combatNow, P = this.player;
+    const lieutenantAt=this.phaseRunner?.stats.lieutenantAt ?? -1;
+    if(this.bounties.lieutenant && lieutenantAt>=0 && this.elapsed-lieutenantAt>30){
+      this.bounties.lieutenant=undefined;this.bountyClosed.add('lieutenant');
+      this.showWaveBanner('悬赏 · 斩将 未达成',false,'超过30秒');
+    }
     if (this.arrows.until && now >= this.arrows.until) {
       const n = 12, per = this.weaponHit() * 1.5 + this.arrows.absorbed * 2 / n; this.arrows.until = 0;
       const targets = this.grid.query(P.x, P.y, 420).filter(e => e.active && !e.isSupplySlot).slice(0, n);
@@ -4675,9 +5326,11 @@ export class GameScene extends Phaser.Scene {
   }
   /** 悬赏「斩将」：副将出阵后 30 秒内斩之 → 再来一次军略三选一（由 onLieutenantDown 调）。 */
   private bountyLieutenant(): void {
-    if (!this.bounties.lieutenant || !this.phaseRunner) return; this.bounties.lieutenant = undefined;
+    if(this.sortieIntel?.id==='armory' && this.bounties.lieutenant && this.phaseRunner && this.phaseRunner.stats.lieutenantAt>=0)this.events.emit('campaign-decision',
+      this.elapsed-this.phaseRunner.stats.lieutenantAt<=30?'斩将悬赏 · 限时斩将，军略加一':'斩将悬赏 · 副将倒下时已超过三十秒');
+    if (!this.bounties.lieutenant || !this.phaseRunner) return; this.bounties.lieutenant = undefined; this.bountyClosed.add('lieutenant');
     const at = this.phaseRunner.stats.lieutenantAt; if (at < 0 || this.elapsed - at > 30) { this.showWaveBanner('悬赏 · 斩将 未达成', false, '超过 30 秒'); return; }
-    buildVfx(this).emit('peerless', this.player.x, this.player.y - 10, this.combatNow, 150, 0, 800, true); this.pendingLevels += 1; this.militaryPending += 1; this.showWaveBanner('悬赏 · 斩将 达成', false, '再来一次军略三选一');
+    buildVfx(this).emit('peerless', this.player.x, this.player.y - 10, this.combatNow, 150, 0, 800, true); this.campaignPicks?.enqueue('悬赏斩将');this.pendingLevels += 1; this.militaryPending += 1; this.showWaveBanner('悬赏 · 斩将 达成', false, '再来一次军略三选一');
     if (this.mode === 'none') this.openUpgrade();
   }
   /** 使用锦囊（R 键 / 锦囊钮）。 */
@@ -4826,7 +5479,7 @@ export class GameScene extends Phaser.Scene {
     }
     if (kind === 'courier') {
       for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; this.spawnGem(x + Math.cos(a) * 30, y + Math.sin(a) * 18, Math.round(4 * mult)); }
-      this.pendingLevels += 1; this.militaryPending += 1; if (this.mode === 'none') this.openUpgrade(); return '截获军情：多一次军略三选一';
+      this.campaignPicks?.enqueue('传令截获');this.pendingLevels += 1; this.militaryPending += 1; if (this.mode === 'none') this.openUpgrade(); return '截获军情：多一次军略三选一';
     }
     if (kind === 'rescue') {
       this.reinforcePush().spawnEscortAt(x, y, FORTUNE.rescueEscort, FORTUNE.rescueEscortMs); this.legion.recruit('swordsman', FORTUNE.rescueRecruits, true);
@@ -4837,19 +5490,24 @@ export class GameScene extends Phaser.Scene {
   }
   /** 战场机缘三选一：三张「本关有效」增益（走 bossloot 面板：选完即回战斗，不占保底次数）。 */
   protected openFortune(kind: FortuneEventKind): void {
-    const buffs = rollFortuneBuffs(this.fortuneTaken); if (!buffs.length) return;
+    const buffs = rollFortuneBuffs(this.fortuneTaken,this.campaignPicks ? intelRandom(this.campaignPicks.seed,'献策/'+kind+'/'+(++this.fortuneDraw)) : Math.random); if (!buffs.length) return;
     this.sfx.level();
     (this.levelPanel.getByName('upgrade-title') as Phaser.GameObjects.Text)?.setText('战场机缘 · ' + FORTUNE_EVENT[kind].done);
     (this.levelPanel.getByName('upgrade-points-hint') as Phaser.GameObjects.Text)?.setVisible(true).setText('三选一 · 只在本关有效');
-    this.upgradeOptions = buffs.map(b => ({ id: b.id, name: b.name, desc: b.desc, kind: 'foundation' as const, icon: b.icon, categoryLabel: '战场机缘', scope: 'stage' as const,
+    this.upgradeOptions = buffs.map(b => ({ id: b.id, name: b.name, desc: b.desc, kind: 'foundation' as const, icon: b.icon, categoryLabel: '战场机缘', scope: 'stage' as const,available:()=>(this.fortuneTaken[b.id] ?? 0)<FORTUNE.maxSame,
       apply: () => { applyStageBuff(this.player, s => b.apply(s, this.player.maxHp)); if (b.now === 'heal15') this.player.heal(Math.round(this.player.maxHp * .15)); this.fortuneTaken[b.id] = (this.fortuneTaken[b.id] ?? 0) + 1; } }));
     this.lootContinue = () => { this.setMode('none'); this.resumePendingChoices(); };
     this.renderCards(); this.setMode('bossloot');
   }
-  protected ensurePicks(target: number, force = false): void {
+  protected ensurePicks(target: number, force = false, source:'军略'|'首领宝箱'='军略'): void {
     if (this.over || !this.player?.alive) return;
     const cap = this.campaignReplay ? PICK_GUARANTEE.side : this.pickCap(), need = Math.min(target, cap) - this.picksGiven;
     if (need <= 0) return;
+    if(this.campaignPicks){
+      if(source==='首领宝箱')this.campaignPicks.enqueue(source);
+      const ordinary=need-(source==='首领宝箱'?1:0);
+      if(ordinary>0)this.campaignPicks.enqueue('军略',ordinary);
+    }
     this.picksGiven += need; this.militaryPending += need; this.pendingLevels += need;
     if (force) this.forcePickNow = true;
     if (this.mode === 'none' && this.pickGapOk()) this.openUpgrade();
@@ -4887,6 +5545,9 @@ export class GameScene extends Phaser.Scene {
 
   protected finish(victory: boolean, reason: RunEndReason = 'death'): void {
     if (this.over) return;
+    this.fortunes?.reportUnfinished();
+    if(victory && this.bossKilled)this.journal?.markBoss(this.legion);
+    this.journalButton?.setVisible(!!this.journal);
     this.sweepCoins(); // 地上没捡的钱币先入账（结算、战报按入账后的数）
     this.over = true;
     if (victory) this.fortunes?.farewell(); // 机缘降将：本关结束告别一句
@@ -5206,7 +5867,8 @@ export class GameScene extends Phaser.Scene {
     }
     this.pointsBadge?.setText(String(Math.min(99,this.player.growth.unallocated)));if(this.pointsButton){this.pointsButton.setVisible(!overlay&&!this.over&&(this.player.growth.unallocated>0||starMapOn())&&mechOpen('attributes')).setData('points',this.player.growth.unallocated);const cap=this.pointsButton.getByName('attribute-plus-caption') as Phaser.GameObjects.Text|null,word=starMapOn()?'星图':'加点';if(cap&&cap.text!==word)cap.setText(word);} // 星图开着：按钮叫「星图」、常驻，角标 = 可用星数
     // 部曲（1-2 开放，mechanic-rollout #5）开放前：护阵 / 出击按钮与「兵力」不显示；随军粮从 1-1 起就显示（11-21 用户试玩「1-1 看不到自己军粮」）
-    this.legionUI?.update(this.legion, !overlay && !this.over, mechOpen('squad'));
+    this.squadHud?.update(!overlay && !this.over && mechOpen('squad'));
+    this.legionUI?.update(this.legion, !overlay && !this.over, mechOpen('squad'), this.squadHud?.stance,this.squadHud?.scope);
     this.passiveHud.update(this.player.passive, this.combatNow, !overlay);
     { const st = branchStatus(this.player.weapons[0], s => this.player.growth.build.tags()[s] ?? 0, s => SCHOOLS[s].name); this.passiveHud.updateBranch(st); this.buffHud?.root.setY(st ? 214 : 180); } // 专职行在被动栏下，增益栏往下让
     buildVfx(this).density=this.enemies.filter(e=>e.active&&!e.isSupplySlot).length+this.legion.count;
@@ -5252,6 +5914,10 @@ export class GameScene extends Phaser.Scene {
     this.hudTexts.hp.setText(`${Math.ceil(this.player.hp)}/${this.player.maxHp}`);
     {const soft=this.player.softLevel,over=this.player.level>=soft;this.hudTexts.level.setText(`${getCharacter(this.runConfig.character).name} Lv.${this.player.level}`+(Number.isFinite(soft)?` · 建议 ${soft}`:'')).setColor(over?'#d9a84a':'#e8c76a');} // 越级：等级字与经验条都换暗金
     this.hudTexts.timer.setText(this.formatTime(this.elapsed));
+    if (!IS_DESKTOP && isEnglish()) {
+      // Reserve space for the primary-attribute seal at x=196.
+      this.hudTexts.level.setScale(Math.min(1, 154 / Math.max(1, this.hudTexts.level.width)));
+    }
     this.hudTexts.chapter.setText(this.chapter.name);
     this.hudTexts.kills.setText(`击杀 ${this.kills}`);
     if (this.waveIndex >= 0) {
@@ -5320,6 +5986,7 @@ export class GameScene extends Phaser.Scene {
     // 2026-11-17 用户「统一书法字体」：电脑版标题与主页「乱世千军」、点将页同字体同金色；正文象牙白、描边统一
     const INK = GameScene.INK_LEVELUP, GOLD = '#efd399', IVORY = '#e8d8b2', STROKE = '#120904';
     if (d) title.setFontFamily(TITLE_FONT).setFontSize(34).setColor(INK ? '#f4e6c4' : GOLD).setLetterSpacing(3).setShadow(0, 3, '#130a05', 2, true, true);
+    if (isEnglish()) title.setLetterSpacing(1);
     const titleInk = d && INK ? inkPlate(this, null, GAME_WIDTH / 2, title.y + 2, 470, 46, false, 'normal') : null;
     if (titleInk) dim.setFillStyle(0x16110c, .9);
     this.levelPanel.add(titleInk ? [dim, titleInk.setScrollFactor(0), title] : [dim, title]);
@@ -5356,6 +6023,7 @@ export class GameScene extends Phaser.Scene {
       const rich=this.add.container(desc.x,desc.y).setName('upgrade-card-desc-'+i);
       // 有效范围徽记：电脑版卡片左上角、手机版右上角（不占说明区）
       const scope=this.add.text(d?16-w/2:w/2-16,d?16-h/2:14-h/2,'',{fontFamily:HEADING_FONT,fontSize:'12px',color:'#ffffff',resolution:2}).setPadding(8,2).setOrigin(d?0:1,0).setName('upgrade-card-scope-'+i);
+      if (!d && isEnglish()) scope.setX(medal.x - w / 2).setOrigin(.5, 0);
       const hint=this.add.text(d?0:w/2-16,d?h/2-22:h/2-14,d?'按 '+hotkeyLabel((['pick1','pick2','pick3'] as const)[i]??'pick1')+' 选择':'点击选择',warText(11,'#9d8f78')).setOrigin(d?.5:1,1).setAlpha(.85);
       if(d){ // 统一字体：卡名 / 标签 / 提示用标题字，正文用正文字；水墨版换深墨色 + 朱砂标签
         name.setFontFamily(HEADING_FONT).setColor(INK?'#1f1710':GOLD).setStroke(INK?'#efe4c9':STROKE,3);
@@ -5366,7 +6034,8 @@ export class GameScene extends Phaser.Scene {
       // 子元素也必须固定在屏幕上，否则命中检测按相机滚动偏移（点不中卡片）。
       for(const o of [bg,rule,icon,tag,name,desc,hint,rich,scope])o.setScrollFactor(0);root.add([bg,rule,icon,tag,name,desc,rich,scope,hint]);root.setScrollFactor(0);this.levelPanel.add(root);
       const view:CardView={bg,icon,name,desc,tag,root,rule,hint,rich,scope,w,h,baseY:y,medal,accent:UPGRADE_ACCENT.passive,rare:false,hover:false,lift:0};
-      bg.on('pointerdown',()=>bg.setTint(0xe0cfa8)).on('pointerup',()=>{bg.clearTint();if(this.upgradeCardShown(i))this.chooseUpgrade(i);}).on('pointerover',()=>{view.hover=true;this.paintUpgradeCard(view);}).on('pointerout',()=>{bg.clearTint();view.hover=false;this.paintUpgradeCard(view);});
+      let pressed:UpgradeOption|undefined;
+      bg.on('pointerdown',()=>{pressed=this.upgradeOptions[i];bg.setTint(0xe0cfa8);}).on('pointerup',()=>{bg.clearTint();const chosen=pressed;pressed=undefined;if(chosen && this.upgradeOptions[i]===chosen && this.upgradeCardShown(i))this.chooseUpgrade(i);}).on('pointerover',()=>{view.hover=true;this.paintUpgradeCard(view);}).on('pointerout',()=>{bg.clearTint();view.hover=false;this.paintUpgradeCard(view);});
       this.cardViews.push(view);
     }
 
@@ -5573,6 +6242,10 @@ export class GameScene extends Phaser.Scene {
     this.layoutResultButtons();
     const plates: Phaser.GameObjects.GameObject[] = ink ? [restartSkin.gfx, ...(homeInk ? [homeInk] : [])] : [restartSkin.gfx, homeSkin!.gfx];
     this.resultPanel.add([rDim,resultFrame,rDiv,rKicker,rTitle,rSub,rBody,rNotes,rStats,...plates,btn,btnText,selectChapter]);
+    this.journalButton=this.add.text(px0+rpw-20,py0+14,'本关战报',{fontFamily:FONT,fontSize:'16px',color:'#f4d59a',resolution:2})
+      .setOrigin(1,0).setPadding(8,9).setName('result-campaign-journal').setVisible(false).setInteractive({useHandCursor:true});
+    this.journalButton.on('pointerup',()=>this.showCampaignJournal());
+    this.resultPanel.add(this.journalButton);
     this.resultTexts = { title: rTitle.setResolution(2), subtitle: rSub.setResolution(2), body: rBody.setResolution(2) };
 
     // 相机跟随会导致容器子元素的输入命中偏移，逐个子元素固定 scrollFactor(0)。
@@ -5599,7 +6272,7 @@ export class GameScene extends Phaser.Scene {
     const head=text(36,24,'本局构筑',22);if(D)head.setFontFamily(TITLE_FONT).setColor('#efd399').setStroke('#120904',4).setPosition(44,26);root.add(head);
     // 2026-11-18：和行营「将帅帐」共用构筑总览（武将卡 / 战法格 / 流派与觉醒），悬停看说明
     const tip=new ItemTooltip(this,DEPTH.overlay+40);root.once('destroy',()=>tip.destroy());
-    drawBuildOverview({scene:this,root,x:D?44:24,y:D?66:70,w:GAME_WIDTH-(D?88:48),h:GAME_HEIGHT-(D?66+82:70+120),desktop:D,prefix:'build-panel',growth:this.player.growth,level:this.player.level,weapon:this.player.weapons[0],tokens:wornTokens(this.runConfig.character),tokenSlots:tokenSlots(),tooltip:tip,training:this.legion.training,respec:{hint:'战斗中不可更改，返回行营休整时可重整'}});
+    drawBuildOverview({scene:this,root,x:D?44:24,y:D?66:70,w:GAME_WIDTH-(D?88:48),h:GAME_HEIGHT-(D?66+82:70+120),desktop:D,prefix:'build-panel',temporary:this.temporaryBuildEffects(),growth:this.player.growth,level:this.player.level,weapon:this.player.weapons[0],tokens:wornTokens(this.runConfig.character),tokenSlots:tokenSlots(),tooltip:tip,training:this.legion.training,respec:{hint:'战斗中不可更改，返回行营休整时可重整'}});
     void b;
     const close=()=>{root.destroy();if(this.mode==='pause')this.pausePanel.setVisible(true);};
     if(D){const back=homeCommand(this,GAME_WIDTH/2,GAME_HEIGHT-46,200,42,'返回');for(const o of [back.g,back.caption,back.hit]){(o as unknown as {setScrollFactor:(n:number)=>void}).setScrollFactor(0);root.add(o);}back.hit.setName('build-panel-back').setData('padDefault',true).on('pointerdown',close);}

@@ -1,7 +1,10 @@
+import {fieldPaintFor} from '../ui/FieldPaint';
 import { fixedBossDamage } from '../data/survivorBossBalance';
 import { meleeReach } from '../data/bossReach';
 import Phaser from 'phaser';
-import { warnCircle, warnLane, TELEGRAPH_CLASSIC, groundCracks, windupFlash } from '../ui/Telegraph';
+import { warnCircle, warnLane, warnRing, TELEGRAPH_CLASSIC, windupFlash } from '../ui/Telegraph';
+import { HINT_MOCK, threatCircleEdges, threatLaneEdges } from '../ui/HintStyle';
+import { DEPTH } from '../config';
 import type {Enemy} from '../entities/Enemy';
 import type {Player} from '../entities/Player';
 import type {Legion} from './Legion';
@@ -11,7 +14,10 @@ import {GRAIN} from './GrainDepots';
 import {ensureBossTheme, playThemeFx, themeShake} from './BossThemeFx';
 
 interface Host {
+  campaignThreatEdges?: boolean;
   scene: Phaser.Scene; boss: Enemy; player: Player; army: Legion; spawn: (kind: EnemyKind, x: number, y: number) => Enemy | null;
+  frame?:()=>{x:number;y:number;life:number}|null|undefined;
+  hurtFrame?:(life:number,damage:number)=>boolean|undefined;
   /** 焚粮：首领受伤倍率（未焚粮草越多越低）与已焚数量。 */
   morale?: () => {multiplier: number; burned: number; intact: number};
   /** 劫粮（4-2）：最近完好粮草与抢夺。 */
@@ -50,15 +56,18 @@ export class GuanduBoss {
   private at = 0; private until = 0; private attackLen = TIMING.attackMs; private next = 0; private index = 0; private skill = 0; private angle = 0;
   private zones: Zone[] = []; private seen = new Set<string>(); private travelled = 0; private hitAt = 0; private dashEnd = 0;
   private lootId = -1; private lootDone = false; private shakenUntil = 0;
+  private shakenAfterRage = false;
   /** 双首领关（DualBoss）：伤害 / 招式间隔 / 召兵数量倍数；配合技的预警倍数与强制参数。 */
   dmgMul = 1; gapMul = 1; summonMul = 1; readonly defDamage = false;
   private warnLen = TIMING.warnMs; private comboOpt: {single?: boolean; lanes?: number; dmgMul?: number} | null = null;
   private gfx: Phaser.GameObjects.Graphics; private corpse?: Phaser.GameObjects.Image; private deathMs = 0;
+  private readonly showThreatEdges: boolean;
   readonly metrics = {dash: 0, cleave: 0, spin: 0, siege: 0, feint: 0, volley: 0, loot: 0, looted: 0, healed: 0, guard: 0, arrows: 0, catapult: 0, shaken: 0, rage: 0, damage: 0};
 
   /** opts：攻城战大将借用技能时覆盖图集与名字。 */
-  constructor(private h: Host, readonly stage: GuanduStage, now: number, private opts: {atlas?: string; name?: string; kit?: 'yanliang' | 'wenchou' | 'chunyuqiong'} = {}) {
-    this.gfx = h.scene.add.graphics().setDepth(39); this.next = now + 800; h.boss.controlImmune = true; ensureBossTheme(h.scene, 'dust');
+  constructor(private h: Host, readonly stage: GuanduStage, now: number, private opts: {atlas?: string; name?: string; kit?: 'yanliang' | 'wenchou' | 'chunyuqiong'; wuchaoBreaks?: boolean} = {}) {
+    this.showThreatEdges = !!h.campaignThreatEdges && HINT_MOCK === 'c' && !TELEGRAPH_CLASSIC;
+    this.gfx = h.scene.add.graphics().setDepth(this.showThreatEdges ? DEPTH.fx + 3 : 39); this.next = now + 800; h.boss.controlImmune = true; ensureBossTheme(h.scene, 'dust');
   }
   private get info() { const d = GUANDU_STAGES[this.stage - 1]; return {...d, atlas: this.opts.atlas ?? d.atlas, boss: this.opts.name ?? d.boss}; }
   /** 招式组：默认按关号（4-2 文丑）；双将关同一关建两个不同招式的实例（opts.kit）。 */
@@ -76,10 +85,13 @@ export class GuanduBoss {
   /** 与第三章一致：预警中减伤、强化瞬间大幅减伤、大军集火按人数开方分摊；另乘焚粮“军心”倍率。 */
   incoming(ally: boolean) { return (this.state === 'rage' ? .25 : this.state === 'warn' ? .6 : 1) * (ally ? 1 / Math.sqrt(Math.max(1, this.h.army.count / 12)) : 1) * (this.h.morale?.().multiplier ?? 1); }
   hit(now: number) { this.hitAt = now + 100; }
+  breakOpen(now: number): boolean { return this.state === 'recover' && now < this.shakenUntil; }
   /** 首领在场时一处粮草被焚：打断当前招式，僵直 GRAIN.shakenMs（不打断半血强化与败退）。 */
   shaken(now: number) {
-    if (this.state === 'dead' || this.state === 'rage' || !this.h.boss.active) return;
-    this.metrics.shaken++; this.zones = []; this.gfx.clear(); this.state = 'recover'; this.at = now;
+    if (this.state === 'dead' || !this.h.boss.active) return;
+    if (this.state === 'rage') { if (this.opts.wuchaoBreaks) this.shakenAfterRage = true; return; }
+    if (!this.opts.wuchaoBreaks || !this.breakOpen(now)) this.metrics.shaken++;
+    this.zones = []; this.gfx.clear(); this.state = 'recover'; this.at = now;
     this.until = this.shakenUntil = now + GRAIN.shakenMs;
   }
 
@@ -171,28 +183,42 @@ export class GuanduBoss {
     return along >= -r && along <= z.length + r && Math.abs(-dx * s + dy * c) <= z.width / 2 + r;
   }
   /** 主题特效（BossThemeFx 尘土冲锋）：区域结算那一刻在真实范围上补手绘冲击；没图什么都不画。 */
-  private fx(z: Zone) { const sc = this.h.scene, ok = z.radius ? playThemeFx(sc, 'dust', {kind: 'circle', x: z.x, y: z.y, r: z.radius}) : playThemeFx(sc, 'dust', {kind: 'lane', x: z.x, y: z.y, angle: z.angle, len: z.length, width: z.width}); if (ok) themeShake(sc, false); }
+  private fx(z: Zone) {
+    if (this.showThreatEdges && z.inner > 0) return; // burst draws the impact around the safe center.
+    const sc = this.h.scene, ok = z.radius ? playThemeFx(sc, 'dust', {kind: 'circle', x: z.x, y: z.y, r: z.radius}) : playThemeFx(sc, 'dust', {kind: 'lane', x: z.x, y: z.y, angle: z.angle, len: z.length, width: z.width});
+    if (ok) themeShake(sc, false);
+  }
   private trailAt = 0;
   private impact(z: Zone, now: number, damage: number, key: string) {
     const p = this.h.player; damage = fixedBossDamage(this.h.boss.def, damage) * this.dmgMul * (this.comboOpt?.dmgMul ?? 1);
     const hit = (id: string, x: number, y: number, r: number, fn: () => void) => { const k = key + ':' + id; if (!this.seen.has(k) && this.inside(z, x, y, r)) { this.seen.add(k); fn(); this.metrics.damage++; } };
-    hit('p', p.x, p.y, p.radius, () => p.takeDamage(damage, now));
+    hit('p', p.x, p.y, p.radius, () => p.takeDamage(damage, now,{x:this.h.boss.x,y:this.h.boss.y,kind:'boss'}));
+    const frame=this.h.frame?.();
+    if(frame){
+      const stamp=key+':frame:'+frame.life;
+      if(!this.seen.has(stamp)&&this.inside(z,frame.x,frame.y,12)&&this.h.hurtFrame?.(frame.life,damage))this.seen.add(stamp);
+    }
     const cx = z.radius ? z.x : z.x + Math.cos(z.angle) * z.length / 2, cy = z.radius ? z.y : z.y + Math.sin(z.angle) * z.length / 2;
     for (const u of this.h.army.grid.query(cx, cy, z.radius || z.length / 2 + z.width)) if (u.active) hit(u.id + ':' + u.lifeId, u.x, u.y, u.radius, () => this.h.army.hurtByBoss(u, damage, now));
   }
   private draw(z: Zone, alpha: number) {
-    const g = this.gfx; g.lineStyle(2, 0xe4ba78, .9).fillStyle(this.kit === 'wenchou' ? 0xa8603a : 0xb8502f, alpha);
+    const g = this.gfx;
     if (!TELEGRAPH_CLASSIC && alpha < .3) windupFlash(this.h.boss, this.at);
     // 特效型警示用哪种：淳于琼 守粮阵 / 弓阵齐射 / 霹雳车投石 = 地动 / 箭雨 / 落火；颜良号令攻城 = 落火；其余圆形 = 地动
     // 蓄力进度：预警阶段（alpha .13）按剩余时间算，出手后等落点（.15）视为蓄满
     const pr = alpha >= .3 ? 1 : alpha < .14 ? Math.max(0, Math.min(1, 1 - (this.until - this.at) / this.warnLen)) : 1;
     const fx = this.kit === 'chunyuqiong' ? (['slam', 'arrows', 'fire'] as const)[this.skill] ?? 'slam' : this.kit === 'yanliang' && this.skill === 2 ? 'fire' : 'slam';
     if (z.radius) {
-      if (z.inner > 0 && !TELEGRAPH_CLASSIC) groundCracks(g, z.x, z.y, z.radius, pr, 0, Math.PI * 2, z.inner, alpha >= .3, fx);
-      else if (z.inner > 0) { g.lineStyle(z.radius - z.inner, 0xb8502f, alpha * .55).strokeCircle(z.x, z.y, (z.radius + z.inner) / 2); g.lineStyle(1.4, 0xe4ba78, .5).strokeCircle(z.x, z.y, z.radius).strokeCircle(z.x, z.y, z.inner); }
-      else warnCircle(g, z.x, z.y, z.radius, pr, this.kit === 'wenchou' ? 0xa8603a : 0xb8502f, 0xe4ba78, alpha >= .3, this.at, fx);
+      if (z.inner > 0) { warnRing(g,z.x,z.y,z.radius,z.inner,pr,alpha>=.3);return; }
+      warnCircle(g, z.x, z.y, z.radius, pr, this.kit === 'wenchou' ? 0xa8603a : 0xb8502f, 0xe4ba78, alpha >= .3, this.at, fx);
+      const summon = this.kit === 'chunyuqiong' ? this.skill === 0 : this.skill === 2;
+      if (this.showThreatEdges && !summon && alpha < .3) threatCircleEdges(g, z.x, z.y, z.radius, pr);
     } else {
-      warnLane(g, z.x, z.y, z.angle, z.length, z.width, pr, this.kit === 'wenchou' ? 0xa8603a : 0xb8502f, 0xe4ba78, alpha >= .3);
+      const length = this.showThreatEdges && this.kit === 'wenchou' && this.skill === 2 ? Math.max(0, z.length - WENCHOU.loot.reach) : z.length;
+      if (length > 0) {
+        warnLane(g, z.x, z.y, z.angle, length, z.width, pr, this.kit === 'wenchou' ? 0xa8603a : 0xb8502f, 0xe4ba78, alpha >= .3);
+        if (this.showThreatEdges && alpha < .3) threatLaneEdges(g, z.x, z.y, z.angle, length, z.width, pr);
+      }
     }
   }
   /** 沿线移动首领并结算路径伤害；返回本帧位移。 */
@@ -201,7 +227,8 @@ export class GuanduBoss {
     b.sprite.x += Math.cos(line.angle) * step; b.sprite.y += Math.sin(line.angle) * step;
     if (now >= this.trailAt) { this.trailAt = now + 90; playThemeFx(this.h.scene, 'dust', {kind: 'puff', x: b.x - Math.cos(line.angle) * 26, y: b.y - Math.sin(line.angle) * 26 + 4, size: 90}, {ms: 360, alpha: .75}); }
     this.impact({...line, x: b.x - Math.cos(line.angle) * step, y: b.y - Math.sin(line.angle) * step, length: step}, now, damage, key);
-    this.travelled += step; this.gfx.lineStyle(3, 0xd5b77f, .6).lineBetween(b.x - Math.cos(line.angle) * 35, b.y - Math.sin(line.angle) * 35, b.x, b.y);
+    this.travelled += step;
+    fieldPaintFor(this.gfx).stamp('furrow',b.x-Math.cos(line.angle)*18,b.y-Math.sin(line.angle)*18,35,9,line.angle,.75);
     return step;
   }
 
@@ -209,8 +236,15 @@ export class GuanduBoss {
     const b = this.h.boss, p = this.h.player;
     if (!b.active || this.state === 'dead') return;
     this.gfx.clear(); this.at = now;
-    if (!this.phase2 && b.hp <= b.maxHp * .5) { this.phase2 = true; this.metrics.rage++; this.state = 'rage'; this.until = now + 650; }
-    if (this.state === 'rage') { this.pose(25); if (TELEGRAPH_CLASSIC) this.gfx.lineStyle(2, 0xe1bd77, .7).strokeCircle(b.x, b.y, 40); else windupFlash(b, now); if (now >= this.until) { this.state = 'approach'; this.next = now + 150; } return; }
+    if (!this.phase2 && b.hp <= b.maxHp * .5 && !(this.opts.wuchaoBreaks && this.breakOpen(now))) { this.phase2 = true; this.metrics.rage++; this.state = 'rage'; this.until = now + 650; }
+    if (this.state === 'rage') {
+      this.pose(25); if (TELEGRAPH_CLASSIC) threatCircleEdges(this.gfx,b.x,b.y,40,.7); else windupFlash(b, now);
+      if (now >= this.until) {
+        this.state = 'approach'; this.next = now + 150;
+        if (this.shakenAfterRage) { this.shakenAfterRage = false; this.shaken(now); }
+      }
+      return;
+    }
     if (this.state === 'approach') {
       const dx = p.x - b.x, dy = p.y - b.y, d = Math.hypot(dx, dy) || 1, dir = Math.abs(dx) > Math.abs(dy) ? dx < 0 ? 1 : 2 : dy < 0 ? 3 : 0;
       if (d > 115) { b.sprite.x += dx / d * b.def.speed * dt; b.sprite.y += dy / d * b.def.speed * dt; }
@@ -285,7 +319,7 @@ export class GuanduBoss {
   }
   private burst(z: Zone) {
     this.draw(z, .4);
-    if (TELEGRAPH_CLASSIC) for (let n = 0; n < 6; n++) { const a = n * Math.PI / 3, r0 = Math.max(10, z.inner); this.gfx.lineStyle(2, 0xffdb99, .6).lineBetween(z.x + Math.cos(a) * r0, z.y + Math.sin(a) * r0, z.x + Math.cos(a) * z.radius, z.y + Math.sin(a) * z.radius); }
+    if(TELEGRAPH_CLASSIC && z.radius>0)fieldPaintFor(this.gfx).band(z.x,z.y,z.radius,Math.max(0,z.inner),.8);
   }
   // ———— 双首领关（DualBoss）接口 ————
   busy() { return this.state === 'warn' || this.state === 'attack'; }

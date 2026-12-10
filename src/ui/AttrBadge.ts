@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { ATTRIBUTE_INFO, primaryAttribute, type AttributeId } from '../data/attributes';
 import { FONT, TITLE_FONT, RENDER_SCALE } from '../config';
+import { isEnglish } from '../i18n/language';
 
 /**
  * 武将主属性印（用户 2026-11-17：「我想标记角色是属于什么主属性」）：一枚小篆刻印，一个字 + 各自印泥色——
@@ -18,14 +19,18 @@ export const ATTR_SEAL: Record<AttributeId, { ch: string; fill: string; css: str
 export function attrBadgeTip(id: AttributeId): string { return `主属性：${ATTRIBUTE_INFO[id].name} —— ${ATTRIBUTE_INFO[id].effect}；主属性每点再 +1% 全伤害`; }
 
 function sealKey(s: Phaser.Scene, id: AttributeId, size: number): string {
-  const key = `attr-seal-${id}-${size}-${RENDER_SCALE}`; if (s.textures.exists(key)) return key;
+  const english=isEnglish();
+  const key = `attr-seal-${id}-${size}-${RENDER_SCALE}${english?'-en':''}`; if (s.textures.exists(key)) return key;
   const S = RENDER_SCALE, c = document.createElement('canvas'); c.width = Math.ceil(size * S); c.height = Math.ceil(size * S);
   const ctx = c.getContext('2d')!; ctx.scale(S, S);
   let seed = id.charCodeAt(0) * 31 + size; const r = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
   const { ch, fill } = ATTR_SEAL[id], w = size, h = size;
   ctx.fillStyle = fill; ctx.beginPath(); ctx.moveTo(1, 2); ctx.lineTo(w - 2, 1); ctx.lineTo(w - 1, h - 2); ctx.lineTo(2, h - 1); ctx.closePath(); ctx.fill();
   ctx.strokeStyle = '#f3e2c4'; ctx.lineWidth = Math.max(1, size * .05); ctx.strokeRect(3.5, 3.5, w - 7, h - 7);
-  ctx.fillStyle = '#f6e6c8'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = `${Math.round(size * .62)}px ${TITLE_FONT}`; ctx.fillText(ch, w / 2, h / 2 + 1);
+  const abbreviation={strength:'STR',agility:'AGI',intellect:'INT',command:'CMD'}[id];
+  ctx.fillStyle = '#f6e6c8'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = english?`bold ${Math.round(size*.37)}px Arial, sans-serif`:`${Math.round(size*.62)}px ${TITLE_FONT}`;
+  ctx.fillText(english?abbreviation:ch,w/2,h/2+1,w-7);
   // 印泥斑驳
   ctx.globalCompositeOperation = 'destination-out';
   for (let i = 0; i < size * 1.4; i++) { ctx.fillStyle = `rgba(0,0,0,${.3 + r() * .5})`; ctx.beginPath(); ctx.arc(r() * w, r() * h, .4 + r() * 1.1, 0, Math.PI * 2); ctx.fill(); }

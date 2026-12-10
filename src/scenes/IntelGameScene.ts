@@ -1,3 +1,4 @@
+import type {VariantHitContext} from '../systems/SchoolVariantCombat';
 import Phaser from 'phaser';
 import {captureLine, tryCapture} from '../systems/RosterStore';
 import {EnemyCamps} from '../systems/EnemyCamps';
@@ -22,12 +23,12 @@ import type {Enemy} from '../entities/Enemy';
 import type {RunEndReason} from '../types';
 import type {RunConfig} from '../data/characters';
 import { loadBossSheet } from '../systems/ArtStyle';
+import { FIELD_PAINT } from '../ui/FieldPaint';
 
 /**
  * 天下地图 · 军情事件战斗（WorldIntel.ts）：registry 'intelEvent' 为事件 id（测试可传 'intelPreview' 事件对象）。
  * 流寇袭扰 / 名将悬赏：击败寇首 / 名将即告成（名将走第四章首领招式）。
  * 商队护送：商车沿官道北上，玩家在车旁（220px 内）它才前进；车旁 72px 内每个敌兵持续劫掠车辆，车毁即败；抵达即胜。
- * 商车为程序绘制的过渡造型（无独立美术）。
  */
 export function intelGameSceneClass(Base: typeof GameScene) {
   return class IntelGameScene extends Base {
@@ -42,6 +43,7 @@ export function intelGameSceneClass(Base: typeof GameScene) {
     private enemyCamps?: EnemyCamps; private controller?: GuanduBoss;
     // 商队护送
     private cart?: Phaser.GameObjects.Container; private cartBar?: Phaser.GameObjects.Graphics; private cartLabel?: Phaser.GameObjects.Text; private escortHint?: Phaser.GameObjects.Text; private cartPointer?: Phaser.GameObjects.Text;
+    private cartArrow?: Phaser.GameObjects.Image;
     private cartHp = 0; private cartStartY = 0; private cartArrived = false; private ambushWave = 0; private cartStopped = false;
     constructor() { super('IntelGameScene'); }
     preload() { super.preload();  for (const [key, url] of Object.entries({...GUANDU_ATLAS_FILES, ...BOUNTY_ATLAS_FILES})) if (!this.textures.exists(key)) loadBossSheet(this.load, key, url); }
@@ -78,7 +80,7 @@ export function intelGameSceneClass(Base: typeof GameScene) {
       this.hudTexts.chapter.setText(`${this.chapter.name} · 军情`);
       if (this.escort) this.buildCart();
       this.time.delayedCall(900, () => { if (!this.over) this.showWaveBanner(INTEL_INFO[e.kind].name, false, e.kind === 'escort' ? '守在商车旁它才前进 · 别让敌兵围车' : e.kind === 'bandit' ? '击败寇首 · 平定流寇' : `击败${e.general} · 必得名将兵装`); });
-      this.events.once('shutdown', () => { this.enemyCamps?.clear(); this.enemyCamps = undefined; this.controller?.clear(); this.controller = undefined; this.cart = undefined; this.cartBar = undefined; this.cartLabel = undefined; this.escortHint = undefined; this.cartPointer = undefined; });
+      this.events.once('shutdown', () => { this.enemyCamps?.clear(); this.enemyCamps = undefined; this.controller?.clear(); this.controller = undefined; this.cart = undefined; this.cartBar = undefined; this.cartLabel = undefined; this.escortHint = undefined; this.cartPointer = undefined; this.cartArrow = undefined; });
     }
     protected customChapter() { return this.event && this.city ? intelBattle(this.event, this.city) : null; }
     protected abandonRun() { if (!this.over) abandonExpedition(this.receipt, this.allies.filter(u => u.active && u.reserveSoldier).map(u => u.kind)); }
@@ -97,7 +99,7 @@ export function intelGameSceneClass(Base: typeof GameScene) {
       const dx = this.player.x - enemy.x, dy = this.player.y - enemy.y, d = Math.hypot(dx, dy) || 1;
       this.advanceEnemy(enemy, d > 48 ? dx / d : 0, d > 48 ? dy / d : 0, dt); return true;
     }
-    protected hitEnemy(enemy: Enemy, raw: number, now: number, source: 'melee' | 'arrow' | 'fire' = 'melee', ally = false, weaponHit = true) { if (enemy === this.boss && this.controller) { raw *= this.controller.incoming(ally); this.controller.hit(now); } return super.hitEnemy(enemy, raw, now, source, ally, weaponHit); }
+    protected hitEnemy(enemy: Enemy, raw: number, now: number, source: 'melee' | 'arrow' | 'fire' = 'melee', ally = false, weaponHit = true, ...context:VariantHitContext) { if (enemy === this.boss && this.controller) { raw *= this.controller.incoming(ally); this.controller.hit(now); } return super.hitEnemy(enemy, raw, now, source, ally, weaponHit, ...context); }
     protected bossHasDeathArt() { return !!this.controller; }
     protected killEnemy(enemy: Enemy) { this.enemyCamps?.onDestroyed(enemy, this.combatNow); if (enemy === this.boss) this.controller?.defeat(); super.killEnemy(enemy); }
     protected checkEnd() {
@@ -107,25 +109,19 @@ export function intelGameSceneClass(Base: typeof GameScene) {
       else if (this.cartArrived) this.finish(true, 'boss');
       else if (this.elapsed >= ESCORT.timeLimit) this.finish(false, 'timeout');
     }
-    // —— 商车（程序绘制的过渡造型）——
+    // 商队沿官道行进，车身使用战场辎重车原画。
     private buildCart() {
       this.cartHp = ESCORT.hp; this.cartStartY = 70; this.bossWarned = true;
-      const g = this.add.graphics();
-      g.fillStyle(0x000000, .28).fillEllipse(0, 4, 70, 16);
-      g.fillStyle(0x3b2616).fillCircle(-20, -2, 11).fillCircle(20, -2, 11); g.fillStyle(0x8a6a44).fillCircle(-20, -2, 5).fillCircle(20, -2, 5);
-      g.fillStyle(0x6e4a2a).fillRect(-32, -26, 64, 18).lineStyle(2, 0x2a1a0e).strokeRect(-32, -26, 64, 18);
-      g.fillStyle(0xcbb27a).fillRoundedRect(-26, -46, 22, 21, 4).fillStyle(0xb69a5e).fillRoundedRect(-2, -48, 24, 23, 4).fillStyle(0xd9c58e).fillRoundedRect(-14, -60, 22, 16, 4);
-      g.lineStyle(2, 0x5c4022).lineBetween(32, -18, 48, -14);
-      g.lineStyle(2, 0x3a2716).lineBetween(26, -48, 26, -86); g.fillStyle(0x3f8f6a).fillRect(26, -86, 24, 18);
-      const flag = worldText(this, 38, -77, '商', 13, '#f4f0d6').setOrigin(.5);
-      this.cart = this.add.container(0, this.cartStartY, [g, flag]).setName('escort-cart');
+      const wagon = this.add.image(0, 0, 'yellow_props', 24).setOrigin(.5, 1).setDisplaySize(100, 100);
+      this.cart = this.add.container(0, this.cartStartY, [wagon]).setName('escort-cart');
       this.cartBar = this.add.graphics().setName('escort-cart-bar');
       this.cartLabel = worldText(this, 0, 0, '', 13, '#e9f6dc').setOrigin(.5).setStroke('#10170f', 3).setName('escort-cart-label');
       // 终点：城门（复用汜水关场景道具）与目的地名
       const goal = this.cartStartY - ESCORT.distance;
       if (this.textures.exists('sishui_props_refined')) this.add.image(0, goal + 40, 'sishui_props_refined', 0).setOrigin(.5, 1).setDisplaySize(260, 260).setDepth(actorDepth(goal + 40));
       worldText(this, 0, goal + 60, `${this.city.name} · 商队终点`, 16, '#ffe1a0').setOrigin(.5).setStroke('#1a120b', 4).setDepth(36);
-      this.cartPointer = worldText(this, 0, 0, '', 14, '#bff0c8').setOrigin(.5).setScrollFactor(0).setDepth(DEPTH.hud + 1).setStroke('#10170f', 4).setName('escort-pointer').setVisible(false);
+      this.cartPointer = worldText(this, 0, 0, '商车', 14, '#bff0c8').setOrigin(.5).setScrollFactor(0).setDepth(DEPTH.hud + 1).setStroke('#10170f', 4).setName('escort-pointer').setVisible(false);
+      this.cartArrow = this.add.image(0, 0, FIELD_PAINT, 'arrow').setDisplaySize(26, 8).setScrollFactor(0).setDepth(DEPTH.hud + 1).setVisible(false);
       // 提示放在底部中央（顶部中央与商车头顶的血条 / 行程字重叠）
       this.escortHint = worldText(this, GAME_WIDTH / 2, GAME_HEIGHT - (GAME_WIDTH > 600 ? 70 : 150), '', 15, '#ffd98a').setOrigin(.5, 1).setScrollFactor(0).setDepth(DEPTH.hud + 1).setStroke('#1a120b', 4).setName('escort-hint');
       this.drawCart();
@@ -138,7 +134,13 @@ export function intelGameSceneClass(Base: typeof GameScene) {
       this.cartLabel.setPosition(c.x, c.y - 118).setDepth(actorDepth(c.y) + 1).setText(`商车 ${Math.ceil(this.cartHp)}/${ESCORT.hp} · 行程 ${Math.round(this.progress * 100)}%`);
       // 商车在屏幕外：屏幕边缘箭头指向商车
       const v = this.cameras.main.worldView, sx = (c.x - v.x) / v.width * GAME_WIDTH, sy = (c.y - 40 - v.y) / v.height * GAME_HEIGHT, off = sx < 0 || sx > GAME_WIDTH || sy < 0 || sy > GAME_HEIGHT;
-      if (this.cartPointer) { const dx = sx - GAME_WIDTH / 2, dy = sy - GAME_HEIGHT / 2, arrow = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? '▶' : '◀') : (dy > 0 ? '▼' : '▲'); this.cartPointer.setVisible(off && !this.cartArrived).setText(arrow === '◀' || arrow === '▲' ? `${arrow} 商车` : `商车 ${arrow}`).setPosition(Phaser.Math.Clamp(sx, 50, GAME_WIDTH - 50), Phaser.Math.Clamp(sy, 170, GAME_HEIGHT - 200)); }
+      if (this.cartPointer && this.cartArrow) {
+        const angle = Math.atan2(sy - GAME_HEIGHT / 2, sx - GAME_WIDTH / 2);
+        const x = Phaser.Math.Clamp(sx, 50, GAME_WIDTH - 50), y = Phaser.Math.Clamp(sy, 170, GAME_HEIGHT - 200);
+        const show = off && !this.cartArrived;
+        this.cartPointer.setVisible(show).setPosition(x, y);
+        this.cartArrow.setVisible(show).setPosition(x + Math.cos(angle) * 30, y + Math.sin(angle) * 22).setRotation(angle);
+      }
       this.escortHint?.setText(this.cartArrived ? '' : this.cartStopped ? '商车停步 · 回到商车旁护送' : `护送商队 · 距${this.city.name} ${Math.round((1 - this.progress) * 100)}%`).setColor(this.cartStopped ? '#ff9a72' : '#ffd98a');
     }
     private updateCart(dt: number) {
@@ -165,7 +167,7 @@ export function intelGameSceneClass(Base: typeof GameScene) {
       const e = this.event, debug = this.test || this.debugModified || this.debugJumped || this.player.damageImmune;
       const success = victory && (this.escort ? this.cartArrived : this.bossKilled), lost = this.escort && this.cartHp <= 0;
       const r = settleIntel(this.receipt, {success, lost, victory, debug, elapsed: this.elapsed, returned: this.allies.filter(u => u.active && u.reserveSoldier).map(u => u.kind)});
-      this.controller?.clear(); this.escortHint?.setText(''); this.cartPointer?.setVisible(false);
+      this.controller?.clear(); this.escortHint?.setText(''); this.cartPointer?.setVisible(false); this.cartArrow?.setVisible(false);
       let loot = '';
       if (r.item && !debug) { const q = capLootQuality(Math.random() < r.item.orangeChance ? 'orange' : r.item.quality, this.itemTier()), it = rollItem(q, Math.random, undefined, this.lootChapter()); addItems([it]); loot = ` · 兵装 ${QUALITIES[q].label}「${itemName(it)}」入行囊`; }
       this.resultTexts.subtitle.setText(success ? this.chapter.victoryText : lost ? '商车被劫 · 此事作罢' : `${INTEL_INFO[e.kind].name}未成 · 期限内可再战`);

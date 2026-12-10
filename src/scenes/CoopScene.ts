@@ -1,3 +1,8 @@
+import { translate } from '../i18n/language';
+import { HERO_ACTIONS } from '../data/heroActions';
+import { HERO_ACTION_SCALE } from '../data/heroActionFit';
+import { companyHeroFit } from '../coop/heroPoseFit';
+import { FIELD_PAINT, fieldPaintFor, loadFieldPaint } from '../ui/FieldPaint';
 import {uiSfx} from '../systems/Sfx';
 import {CINDERS,EMBER} from '../rules/burning';
 import {CoopRetinueView,preloadCompany} from '../coop/CoopRetinueView';
@@ -16,6 +21,7 @@ import { walkRow } from '../systems/GroundMotion';
 import { preloadMythic, prepareMythicActions, mythicFacing, poseMythic, clearMythicSignature, clearMythicWarning, drawMythicWarning, paintMythicSignature } from '../systems/MythicArt';
 import { GAUNTLET_NAME } from '../data/gauntlet';
 import { CHARACTERS, getCharacter, type CharacterId } from '../data/characters';
+import { WEAPON_HIT_TYPE } from '../data/hitFeel';
 import { heroUnlocked } from '../systems/HeroUnlocks';
 import roster from '../coop/roster.json';
 import { buildRecolor } from '../systems/IffOverlay';
@@ -26,7 +32,7 @@ import { isChapterTestRun } from '../systems/ChapterProgress';
 import { activeSlot } from '../systems/SaveSlots';
 const networkStars=[...FIELD_STARS,MARK_STAR,...COMPANY_STARS,CINDERS];
 
-type ActorView = { body: Phaser.GameObjects.Image; label: Phaser.GameObjects.Text; tx: number; ty: number; strike: number; walkFacing?: number; walkPhase?: number; walkStride?: number };
+type ActorView = { body: Phaser.GameObjects.Image; label: Phaser.GameObjects.Text; tx: number; ty: number; strike: number; walkFacing?: number; walkPhase?: number; walkStride?: number; hitAt?: number; hitDir?: number; lastSeen?: number };
 const TROOPS: Record<string, {name:string;art:{walk:string;attack:string;cell:number}}> = roster.types;
 const BOSS_SHEETS: Record<string, string[]> = gauntlet.bosses;
 const ATTACK_SHEETS: Readonly<Record<string, string>> = {
@@ -59,8 +65,9 @@ export class CoopScene extends Phaser.Scene {
   private readonly companyView=new CoopRetinueView();
   private companyOrder?:HTMLButtonElement;
   private fighters = new Map<Side, ActorView>();
+  private readonly bowSounds = new Map<Side, { sequence: number; seenAt: number }>();
   private foes = new Map<number, ActorView>();
-  private marks: Phaser.GameObjects.Line[] = [];
+  private marks: Phaser.GameObjects.Image[] = [];
   private troopFx?: Phaser.GameObjects.Graphics;
   private readonly troopTextures = new Set<string>();
   private warning?: Phaser.GameObjects.Graphics;
@@ -78,6 +85,7 @@ export class CoopScene extends Phaser.Scene {
 
   private lastBossFx = '';
   preload(): void {
+    loadFieldPaint(this);
     preloadCompany(this);
     preloadMythic(this);
     loadSurvivorBossFx(this);
@@ -89,6 +97,8 @@ export class CoopScene extends Phaser.Scene {
   }
 
   create(): void {
+    uiSfx(); // Arm audio before either player's first lobby gesture.
+    this.bowSounds.clear();
     this.lastBossFx = '';
     this.timeline.clear(); this.displayed=undefined;
     this.phase = 'setup';
@@ -103,7 +113,7 @@ export class CoopScene extends Phaser.Scene {
     this.panel = document.createElement('section');
     this.panel.className = 'coop-layer';
     this.panel.style.setProperty('--coop-camp', 'url("' + new URL('assets/world/rest-camp.webp', document.baseURI).href + '")');
-    this.panel.setAttribute('aria-label', '双人联机');
+    this.panel.setAttribute('aria-label', translate('双人联机'));
     document.body.append(this.panel);
     this.renderSetup();
     this.events.once('shutdown', () => {
@@ -134,9 +144,9 @@ export class CoopScene extends Phaser.Scene {
     const card = document.createElement('div');
     card.className = 'coop-card coop-' + layout;
     const heading = document.createElement('h1');
-    heading.textContent = title;
+    heading.textContent = translate(title);
     const detail = document.createElement('p');
-    detail.textContent = description;
+    detail.textContent = translate(description);
     this.status = document.createElement('p');
     this.status.className = 'coop-status';
     this.status.setAttribute('role', 'status');
@@ -151,7 +161,7 @@ export class CoopScene extends Phaser.Scene {
   private button(label: string, action: () => void): HTMLButtonElement {
     const element = document.createElement('button');
     element.type = 'button';
-    element.textContent = label;
+    element.textContent = translate(label);
     element.addEventListener('click', action);
     return element;
   }
@@ -161,53 +171,53 @@ export class CoopScene extends Phaser.Scene {
   private renderSetup(message = '', previousCode = ''): void {
     this.phase = 'setup';
     const card = this.card('双人联机', `与好友合力斩将，靠近倒地队友 ${gauntlet.rescueSeconds} 秒即可扶起。`, 'setup');
-    this.status.textContent = message;
+    this.status.textContent = translate(message);
 
     const actions = document.createElement('div');
     actions.className = 'coop-entries';
     const hostSection = document.createElement('section');
     const hostTitle = document.createElement('h2');
-    hostTitle.textContent = '创建战局';
+    hostTitle.textContent = translate('创建战局');
     const modes = document.createElement('div');
     modes.className = 'coop-feature';
     modes.style.setProperty('--coop-cover', 'url("' + new URL('assets/epic-home/dongzhuo-mobile.webp', document.baseURI).href + '")');
     const name = document.createElement('strong');
-    name.textContent = GAUNTLET_NAME;
+    name.textContent = translate(GAUNTLET_NAME);
     const detail = document.createElement('span');
-    detail.textContent = '并肩闯十阵 · 告捷后可挑战鬼神名将';
+    detail.textContent = translate('并肩闯十阵 · 告捷后可挑战鬼神名将');
     const portrait = new Image();
     portrait.alt = '';
     portrait.src = 'assets/ink-scroll/lvbu.webp';
     modes.append(portrait, name, detail);
     let extreme=new URLSearchParams(location.search).get('challenge')==='extreme';
     const route=this.button(extreme?'极限三十阵':'标准二十阵',()=>{
-      extreme=!extreme;route.textContent=extreme?'极限三十阵':'标准二十阵';route.setAttribute('aria-pressed',String(extreme));
+      extreme=!extreme;route.textContent=translate(extreme?'极限三十阵':'标准二十阵');route.setAttribute('aria-pressed',String(extreme));
     });
-    route.title='切换挑战阵数';route.setAttribute('aria-pressed',String(extreme));
+    route.title=translate('切换挑战阵数');route.setAttribute('aria-pressed',String(extreme));
     const host = this.button('创建房间', () => this.connect({ type: 'create', mode: 'gauntlet', extreme }));
     host.classList.add('coop-primary');
     hostSection.append(hostTitle, modes, route, host);
 
     const guestSection = document.createElement('section');
     const guestTitle = document.createElement('h2');
-    guestTitle.textContent = '加入好友';
+    guestTitle.textContent = translate('加入好友');
     const form = document.createElement('form');
     const code = document.createElement('input');
-    code.placeholder = '六位房间码';
-    code.setAttribute('aria-label', '六位房间码');
+    code.placeholder = translate('六位房间码');
+    code.setAttribute('aria-label', translate('六位房间码'));
     code.autocomplete = 'off';
     code.autocapitalize = 'characters';
     code.maxLength = 6;
     code.value = previousCode;
     const join = document.createElement('button');
     join.type = 'submit';
-    join.textContent = '加入';
+    join.textContent = translate('加入');
     form.append(code, join);
     form.addEventListener('submit', event => {
       event.preventDefault();
       const value = code.value.trim().toUpperCase();
       if (!/^[A-Z2-9]{6}$/.test(value)) {
-        this.status.textContent = '请输入六位房间码';
+        this.status.textContent = translate('请输入六位房间码');
         code.focus();
         return;
       }
@@ -229,7 +239,7 @@ export class CoopScene extends Phaser.Scene {
       this.connectionNotice.setAttribute('role', 'status');
       document.body.append(this.connectionNotice);
     }
-    this.connectionNotice.textContent = text;
+    this.connectionNotice.textContent = translate(text);
   }
 
   private disconnect(): void {
@@ -244,7 +254,7 @@ export class CoopScene extends Phaser.Scene {
   private connect(command: { type: 'create'; mode: CoopMode; extreme?:boolean } | { type: 'join'; code: string }): void {
     this.disconnect();
     this.availableHeroes = CHARACTERS.filter(hero => heroUnlocked(hero.id, false)).map(hero => hero.id);
-    this.status.textContent = '正在连接…';
+    this.status.textContent = translate('正在连接…');
     this.openSocket(command);
   }
 
@@ -257,6 +267,7 @@ export class CoopScene extends Phaser.Scene {
       if (left > 0) {
         this.connectionBlocked = true;
         this.timeline.clear();
+        this.bowSounds.clear();
         this.displayed=undefined;
         this.stick?.reset();
         this.showConnection('连接中断 · 战局暂停 · 自动重连 ' + left + '秒');
@@ -294,7 +305,7 @@ export class CoopScene extends Phaser.Scene {
         this.slot = message.slot; this.retryUntil = 0; this.connectionBlocked = false; this.showConnection('');
       } else if (message.type === 'connection') {
         this.connectionBlocked = message.paused;
-        if (message.paused) { this.timeline.clear(); this.displayed=undefined; }
+        if (message.paused) { this.timeline.clear(); this.bowSounds.clear(); this.displayed=undefined; }
         this.showConnection(message.paused ? '队友掉线 · 战局暂停 · 等待重连 ' + message.remaining + '秒' : '');
       } else if (message.type === 'error') fail(message.message, true);
       else if (message.type === 'closed') fail(message.reason === 'reconnect-timeout' ? '队友重连超时，战局已结束' : message.reason === 'expired' ? '房间已到期' : '好友已离开房间', true);
@@ -309,7 +320,7 @@ export class CoopScene extends Phaser.Scene {
           void saveModeBest(modeKey(true,message.mythicSize,false),{kills:message.wave,wave:message.wave,ms:(message.seconds??0)*1000},isChapterTestRun(),this.recordSlot)
             .catch(e=>console.warn('双人晋级战绩保存失败',e));
         }
-        this.timeline.clear(); this.displayed=undefined; this.renderDraft(message); }
+        this.timeline.clear(); this.bowSounds.clear(); this.displayed=undefined; this.renderDraft(message); }
       else if (message.type === 'result') {
         if(message.mythicSize && message.tier && message.wave!=null) {
           void saveModeBest(modeKey(true,message.mythicSize,message.tier==='endless'),
@@ -328,9 +339,9 @@ export class CoopScene extends Phaser.Scene {
     const member = document.createElement('div');
     member.className = 'coop-member';
     const role = document.createElement('span');
-    role.textContent = label;
+    role.textContent = translate(label);
     const name = document.createElement('strong');
-    name.textContent = hero ? getCharacter(hero).name : empty;
+    name.textContent = translate(hero ? getCharacter(hero).name : empty);
     member.append(role, name);
     if (hero) {
       member.classList.add('coop-picked');
@@ -357,7 +368,7 @@ export class CoopScene extends Phaser.Scene {
       try { copied = document.execCommand('copy'); } catch { /* Leave the code selected for manual copy. */ }
       if (copied) selection?.removeAllRanges();
     }
-    button.textContent = copied ? '已复制' : '请手动复制';
+    button.textContent = translate(copied ? '已复制' : '请手动复制');
   }
 
   private renderLobby(message: Extract<ServerMessage, { type: 'lobby' }>): void {
@@ -374,11 +385,11 @@ export class CoopScene extends Phaser.Scene {
     const room = document.createElement('div');
     room.className = 'coop-room-code';
     const label = document.createElement('span');
-    label.textContent = '房间码';
+    label.textContent = translate('房间码');
     const code = document.createElement('output');
     code.className = 'coop-code';
     code.value = message.code;
-    code.setAttribute('aria-label', '房间码');
+    code.setAttribute('aria-label', translate('房间码'));
     const copy = this.button('复制', () => { void this.copyCode(code, copy); });
     copy.dataset.focus = 'copy';
     room.append(label, code, copy);
@@ -388,11 +399,11 @@ export class CoopScene extends Phaser.Scene {
     lineup.append(this.member('我方', self, '待选武将'),
       this.member('队友', partner, message.count === 2 ? '待选武将' : '等待加入'));
     const heading = document.createElement('h2');
-    heading.textContent = '选择出战武将';
+    heading.textContent = translate('选择出战武将');
     const picker = document.createElement('div');
     picker.className = 'coop-hero-grid';
     picker.setAttribute('role', 'group');
-    picker.setAttribute('aria-label', '选择出战武将');
+    picker.setAttribute('aria-label', translate('选择出战武将'));
     for (const id of this.availableHeroes) {
       const hero = this.button(getCharacter(id).name, () => this.send({ type: 'pickHero', hero: id }));
       hero.setAttribute('aria-pressed', String(id === self));
@@ -410,8 +421,8 @@ export class CoopScene extends Phaser.Scene {
     card.insertBefore(heading, this.status);
     card.insertBefore(picker, this.status);
     picker.scrollTop = rosterScroll;
-    this.status.textContent = message.count !== 2 ? '把房间码发给好友。'
-      : self && partner ? this.slot ? '等待房主出征。' : '双方已就绪。' : '双方选定武将后即可出征。';
+    this.status.textContent = translate(message.count !== 2 ? '把房间码发给好友。'
+      : self && partner ? this.slot ? '等待房主出征。' : '双方已就绪。' : '双方选定武将后即可出征。');
 
     const actions = document.createElement('footer');
     const leave = this.button('离开房间', () => this.back());
@@ -476,7 +487,9 @@ export class CoopScene extends Phaser.Scene {
         window.removeEventListener('blur', blur);
       });
     }
-    for (let i = 0; i < 2; i++) this.marks.push(this.add.line(0, 0, 0, 0, 0, 0, i ? 0xc9dfa2 : 0xc0e7fe).setOrigin(0).setDepth(88).setLineWidth(1.5).setAlpha(0));
+    for (const tint of [0xc0e7fe, 0xc9dfa2]) {
+      this.marks.push(this.add.image(0, 0, FIELD_PAINT, 'impact').setDepth(88).setTint(tint).setAlpha(0));
+    }
   }
 
   private makeView(key: string, x: number, y: number, size: number): ActorView {
@@ -507,7 +520,7 @@ export class CoopScene extends Phaser.Scene {
       button.classList.add('coop-order');this.companyOrder=button;this.panel.prepend(button);
     }
     const own=state.players.find(p=>p.slot===this.slot);
-    if(this.companyOrder&&own?.order){this.companyOrder.dataset.next=own.order==='guard'?'sortie':'guard';this.companyOrder.textContent=own.order==='guard'?'护阵中 · 出击':'出击中 · 归阵';}
+    if(this.companyOrder&&own?.order){this.companyOrder.dataset.next=own.order==='guard'?'sortie':'guard';this.companyOrder.textContent=translate(own.order==='guard'?'护阵中 · 出击':'出击中 · 归阵');}
     this.drawTroops(state);
     if(immediate){updateSurvivorBossFx(this,fxNow);this.presentCues(state);}
     const nextIds=roster.waves[state.gauntlet.wave<=10?state.gauntlet.wave-1:7+(state.gauntlet.wave-11)%3]??[];
@@ -564,6 +577,19 @@ export class CoopScene extends Phaser.Scene {
   }
 
   private updateFighter(fighter: Fighter): void {
+    if (fighter.hero === 'huangzhong') {
+      const now = performance.now();
+      const previous = this.bowSounds.get(fighter.slot);
+      const sequence = fighter.strike.n;
+      // Both server paths (enemy or open star eye) commit contact on the shot tick.
+      // An initial snapshot or a long gap establishes position without replaying old shots.
+      if (previous && sequence > previous.sequence && now - previous.seenAt <= 550 && !document.hidden) {
+        const channel = 'coop-' + fighter.slot + ':';
+        uiSfx().play('atk_bow', 1, channel);
+        uiSfx().play('hitLight', 1, channel);
+      }
+      this.bowSounds.set(fighter.slot, { sequence, seenAt: now });
+    }
     const key = this.loadHero(fighter.hero);
     const loaded = this.textures.exists(key);
     let view = this.fighters.get(fighter.slot);
@@ -573,16 +599,48 @@ export class CoopScene extends Phaser.Scene {
     }
     view.tx = fighter.x;
     view.ty = fighter.y;
-    const frame = fighter.moving ? Math.floor(this.time.now / 105) % 4 : 0;
-    if (loaded && view.body.texture.key !== key) view.body.setTexture(key, 0).setDisplaySize(78, 78);
-    view.body.setVisible(loaded).setOrigin(.5, .89).setFrame(fighter.dir * 4 + frame).setAlpha(fighter.hp > 0 ? 1 : .35);
-    view.label.setText((fighter.slot === this.slot ? '主将 ' : '队友 ') + getCharacter(fighter.hero).name + (fighter.hp ? '' : ' · 倒地'));
-    if (fighter.strike.n > view.strike) {
-      view.strike = fighter.strike.n;
+    const clock=this.time.now;
+    const fresh=view.lastSeen!==undefined && clock-view.lastSeen<550 && fighter.strike.n>=view.strike;
+    const struck=fresh && fighter.hp>0 && fighter.strike.n>view.strike;
+    if(!fresh || !fighter.hp)view.hitAt=undefined;
+    if(struck){
+      const dx=fighter.strike.x-fighter.x,dy=fighter.strike.y-fighter.y;
+      view.hitAt=clock;
+      view.hitDir=Math.abs(dx)>Math.abs(dy)?(dx<0?1:2):(dy<0?3:0);
+    }
+    view.lastSeen=clock;
+    const frame = fighter.moving ? Math.floor(clock / 105) % 4 : 0;
+    const moves=HERO_ACTIONS[fighter.hero],fit=companyHeroFit[fighter.hero],actionKey=key+'_action';
+    const elapsed=clock-(view.hitAt??-Infinity);
+    const side=view.hitDir??fighter.dir;
+    const row=moves && (side===1?(moves.attack.left??moves.attack.right):side===2?moves.attack.right:side===3?moves.attack.up:moves.attack.down);
+    if(loaded && moves && fit && row && elapsed<230 && this.textures.exists(actionKey)){
+      const index=Number(row[elapsed<110?2:3]);
+      const scale=(78/176)*fit.heightRatio*(HERO_ACTION_SCALE[moves.texture]?.[index]??1);
+      const footOffset=(fit.walkFoot-176*.89)*78/176;
+      view.body.setTexture(actionKey,index).setScale(scale).setOrigin(.5,(fit.actionFoot-footOffset/scale)/232).setFlipX(side===1&&!moves.attack.left);
+    }else if(loaded){
+      view.body.setTexture(key,fighter.dir*4+frame).setDisplaySize(78,78).setOrigin(.5,.89).setFlipX(false);
+    }
+    view.body.setVisible(loaded).setAlpha(fighter.hp>0?1:.35);
+    const hero = getCharacter(fighter.hero);
+    view.label.setText((fighter.slot === this.slot ? '主将 ' : '队友 ') + hero.name + (fighter.hp ? '' : ' · 倒地'));
+    view.strike=fighter.strike.n;
+    if (struck) {
       const mark = this.marks[fighter.slot];
-      mark.setTo(fighter.x, fighter.y - 13, fighter.strike.x, fighter.strike.y - 12).setAlpha(.85);
+      const x = fighter.strike.x, y = fighter.strike.y - 12, a = Math.atan2(y - (fighter.y - 13), x - fighter.x);
+      const hit = hero.startWeapon === 'huochuan_ling' || hero.startWeapon === 'huoyan_feiqiang' ? 'spell' : WEAPON_HIT_TYPE[hero.startWeapon];
       this.tweens.killTweensOf(mark);
-      this.tweens.add({ targets: mark, alpha: 0, duration: 160 });
+      if (hit === 'arrow' || hit === 'pierce') {
+        const arrow = hit === 'arrow';
+        mark.setFrame(arrow ? 'arrow' : 'spear').setDisplaySize(arrow ? 34 : 49, arrow ? 7 : 15)
+          .setPosition(fighter.x, fighter.y - 13).setRotation(a).setAlpha(.95);
+        this.tweens.add({targets:mark, x, y, duration:100, onComplete:() => this.tweens.add({targets:mark, alpha:0, duration:60})});
+      } else {
+        const frame = hit === 'spell' ? 'fire' : hit === 'blunt' ? 'impact' : 'slash';
+        mark.setFrame(frame).setPosition(x, y).setRotation(frame === 'slash' ? a : 0).setDisplaySize(38, 42).setAlpha(.9);
+        this.tweens.add({targets:mark, alpha:0, duration:160});
+      }
     }
   }
 
@@ -592,7 +650,8 @@ export class CoopScene extends Phaser.Scene {
     const bossKey = enemy.general && (challenge?mythicArtKey(challenge.id):'coop_general_'+enemy.general.id);
     const troop=enemy.troop?TROOPS[enemy.troop]:undefined;
     if(enemy.troop)this.loadTroop(enemy.troop);
-    const source=troop&&this.textures.exists(troop.art.walk)?(enemy.cue&&this.textures.exists(troop.art.attack)?troop.art.attack:troop.art.walk):'coop_foe';
+    const walk=troop && 'coop_troop_'+troop.art.walk, action=troop && 'coop_troop_'+troop.art.attack;
+    const source=walk && this.textures.exists(walk)?(enemy.cue&&action&&this.textures.exists(action)?action:walk):'coop_foe';
     const texture=enemy.boss?(bossKey&&this.textures.exists(bossKey)?bossKey:'coop_foe'):(buildRecolor(this.game,source,'enemy',false,true)??source);
     let view = this.foes.get(enemy.id);
     if (!view) {
@@ -602,7 +661,13 @@ export class CoopScene extends Phaser.Scene {
     if ((!challenge || texture === 'coop_foe') && view.body.texture.key !== texture) {
       view.body.setTexture(texture, 0);
     }
-    view.body.setOrigin(.5, enemy.boss?.89:troop?(troop.art.cell-7)/troop.art.cell:.78).setDisplaySize(enemy.boss?122:troop?78:56,enemy.boss?122:troop?78:56);
+    if(troop && !enemy.boss && source!=='coop_foe'){
+      const cell=view.body.frame.height;
+      view.body.setOrigin(.5,(cell-7)/cell).setScale(49/136);
+    }else{
+      const size=enemy.boss?122:56;
+      view.body.setOrigin(.5,enemy.boss?.89:.78).setDisplaySize(size,size);
+    }
     if (enemy.boss && texture === 'coop_foe') view.body.setTint(0xffba75);
     else view.body.clearTint();
     const dx = enemy.x - view.tx, dy = enemy.y - view.ty;
@@ -631,48 +696,60 @@ export class CoopScene extends Phaser.Scene {
         view.body.setFrame(cast ? [24, 25, 26, 27][phase] : [16, 17, 19, 23][phase]).setFlipX(Math.cos(attack.angle) < 0);
       } else view.body.setFrame(dir * 4).setFlipX(false);
     } else view.body.setFlipX(false).setFrame(face * 4 + (enemy.cue ? Math.floor(this.time.now / 150) % 4 : frame));
-    if(!enemy.boss)view.label.setText(troop?(enemy.cue?.kind==='heal'?'施药':enemy.cue?.kind==='signal'?'鸣号':troop.name):'').setFontSize(11);
+    if(!enemy.boss)view.label.setText(enemy.cue?.kind==='heal'?'施药':enemy.cue?.kind==='signal'?'鸣号':'').setFontSize(11);
     if (enemy.boss) view.label.setText(`${enemy.general?.name ?? '敌将'}${enemy.enraged ? ' · 奋威' : ''} ${Math.ceil(enemy.hp)}/${enemy.maxHp}`);
   }
 
   private loadTroop(id:string):void {
     const t=TROOPS[id];if(!t)return;
     let added=false;
-    for(const key of [t.art.walk,t.art.attack]){
+    for(const source of [t.art.walk,t.art.attack]){
+      const key='coop_troop_'+source;
       if(this.textures.exists(key)||this.troopTextures.has(key))continue;
-      const file=ART_V2_FILES[key];if(!file)continue;this.troopTextures.add(key);
-      this.load.once('filecomplete-spritesheet-'+key,()=>{this.textures.get(key).setFilter(Phaser.Textures.FilterMode.NEAREST);buildRecolor(this.game,key,'enemy',false,true);});
-      this.load.spritesheet(key,file,{frameWidth:t.art.cell,frameHeight:t.art.cell});
+      const file=ART_V2_FILES[source];if(!file)continue;
+      this.troopTextures.add(key);
+      this.load.once('filecomplete-image-'+key,()=>{
+        const texture=this.textures.get(key), image=texture.getSourceImage() as HTMLImageElement;
+        const cell=image.width/4;
+        for(let i=0;i<16;i++)texture.add(i,0,i%4*cell,Math.floor(i/4)*cell,cell,cell);
+        texture.firstFrame='0';
+        texture.setFilter(Phaser.Textures.FilterMode.NEAREST);
+        buildRecolor(this.game,key,'enemy',false,true);
+      });
+      this.load.image(key,file);
       added=true;
     }
     if(added&&!this.load.isLoading())this.load.start();
   }
   private drawTroops(state:Extract<ServerMessage,{type:'state'}>):void {
     const g=this.troopFx?.clear();if(!g)return;
+    const paint=fieldPaintFor(g);
     for(const e of state.enemies){
       if(state.burning?.includes(e.id)){
-        const flicker=Math.floor(this.mythicClock*9+e.id)%3;
-        g.fillStyle(0xba4828,.95).fillTriangle(e.x-5,e.y+1,e.x+5,e.y+1,e.x+2,e.y-10-flicker);
-        g.fillStyle(0xffcb69,.95).fillTriangle(e.x-2,e.y,e.x+3,e.y,e.x,e.y-5-flicker);
+        const h=16+Math.sin(this.mythicClock*9+e.id)*2;
+        paint.stamp('fire',e.x,e.y-h*.32,14,h,0,.9);
       }
-      if(state.spellMarks?.includes(e.id)) g.lineStyle(2,0xa4d9ed,.9).strokeTriangle(e.x-4,e.y-39,e.x+4,e.y-39,e.x,e.y-33);
+      if(state.spellMarks?.includes(e.id))paint.stamp('star',e.x,e.y-38,10,10,0,.95,0xa4d9ed);
       const c=e.cue;
       if(c){
-        g.lineStyle(2,0xe6aa79,.85);
         if(['line','fan','net'].includes(c.kind)){
           for(const off of c.kind==='fan'?[-(c.spread??.3),0,c.spread??.3]:[0]){
-            const a=c.angle+off,dx=Math.cos(a),dy=Math.sin(a),w=c.width/2;
-            const points=[{x:c.x-dy*w,y:c.y+dx*w},{x:c.x+dy*w,y:c.y-dx*w},{x:c.x+dx*c.range+dy*w,y:c.y+dy*c.range-dx*w},{x:c.x+dx*c.range-dy*w,y:c.y+dy*c.range+dx*w}];
-            g.fillStyle(0xad4933,.1).fillPoints(points,true).strokePoints(points,true);
+            const a=c.angle+off;
+            paint.arrowLane(c.x,c.y,a,c.range,c.width,.65);
           }
-        }else g.lineBetween(e.x-15,e.y-52,e.x+15,e.y-52).lineBetween(e.x,e.y-60,e.x,e.y-44);
+        }else paint.stamp(c.kind==='heal'?'herb':'standard',e.x,e.y-48,18,22);
       }
-      if(e.boosted)g.lineStyle(2,0xe2ad75,.7).lineBetween(e.x-7,e.y+3,e.x,e.y-2).lineBetween(e.x,e.y-2,e.x+7,e.y+3);
+      if(e.boosted)paint.stamp('hoof',e.x,e.y+3,13,9,0,.75);
     }
-    for(const s of state.shots??[]){const dx=Math.cos(s.angle),dy=Math.sin(s.angle);g.lineStyle(2,0xe9d4ad,.95).lineBetween(s.x-dx*14,s.y-dy*14,s.x+dx*4,s.y+dy*4);if(s.net)g.strokeRect(s.x-7,s.y-7,14,14);}
-    for(const f of state.troopEffects??[]){
-      if(f.kind==='spell-chain' && f.fromX!==undefined && f.fromY!==undefined){g.lineStyle(2,0xa4d9ed,.85).lineBetween(f.fromX,f.fromY-16,f.x,f.y-16);continue;}
-      g.lineStyle(2,f.kind==='heal'?0x9fc59c:0xf3ce9c,.9);if(f.kind==='heal')g.lineBetween(f.x-6,f.y-22,f.x+6,f.y-22).lineBetween(f.x,f.y-28,f.x,f.y-16);else g.strokeRect(f.x-13,f.y-20,26,18);}
+    for(const shot of state.shots??[]){
+      paint.stamp(shot.net?'net':'arrow',shot.x,shot.y,shot.net?18:23,shot.net?18:6,shot.angle);
+    }
+    for(const effect of state.troopEffects??[]){
+      if(effect.kind==='spell-chain' && effect.fromX!==undefined && effect.fromY!==undefined){
+        const dx=effect.x-effect.fromX,dy=effect.y-effect.fromY;
+        paint.stamp('lightning',effect.fromX+dx/2,effect.fromY+dy/2-16,13,Math.hypot(dx,dy),Math.atan2(dy,dx)-Math.PI/2,.85);
+      }else paint.stamp(effect.kind==='heal'?'herb':'shield',effect.x,effect.y-18,19,20,0,.94);
+    }
   }
 
   private loadHero(id: CharacterId): string {
@@ -680,8 +757,18 @@ export class CoopScene extends Phaser.Scene {
     if (this.heroTextures.has(key)) return key;
     this.heroTextures.add(key);
     const walk = id === 'zhaoyun' ? 'hero_walk_sheet' : id + '_walk_sheet';
-    this.load.once('filecomplete-spritesheet-' + key, () => this.textures.get(key).setFilter(Phaser.Textures.FilterMode.NEAREST));
-    this.load.spritesheet(key, ART_V2_FILES[walk], { frameWidth: 176, frameHeight: 176 });
+    const set=HERO_ACTIONS[id];
+    const files:[string,string,number][]=[[key,ART_V2_FILES[walk],176]];
+    if(set)files.push([key+'_action',ART_V2_FILES[set.texture],232]);
+    for(const [texture,url,cell] of files){
+      this.heroTextures.add(texture);
+      if(this.textures.exists(texture))continue;
+      this.load.once('filecomplete-spritesheet-'+texture,()=>{
+        if(this.heroTextures.has(texture))this.textures.get(texture).setFilter(Phaser.Textures.FilterMode.NEAREST);
+        else this.textures.remove(texture);
+      });
+      this.load.spritesheet(texture,url,{frameWidth:cell,frameHeight:cell});
+    }
     if (!this.load.isLoading()) this.load.start();
     return key;
   }
@@ -715,8 +802,9 @@ export class CoopScene extends Phaser.Scene {
     const g = this.warning;
     if(clear&&g) clearMythicWarning(g);
     if (!g || !cue) return;
-    if(cue.mythic) { drawMythicWarning(g,cue as MythicWarning,this.mythicId,this.mythicClock); return; }
-    drawMortalWarning(g,cue,this.mythicClock);
+    const accentDepth = world.height / 10 + 1; // Actors sort by foot Y / 10. Only small edge marks go above them.
+    if(cue.mythic) { drawMythicWarning(g,cue as MythicWarning,this.mythicId,this.mythicClock,accentDepth); return; }
+    drawMortalWarning(g,cue,this.mythicClock,accentDepth);
   }
 
   private partyMember(p: PartyMember, checkpoint: boolean): HTMLElement {
@@ -726,20 +814,20 @@ export class CoopScene extends Phaser.Scene {
     portrait.src = 'assets/ink-scroll/' + p.hero + '.webp';
     portrait.alt = '';
     const title = document.createElement('strong');
-    title.textContent = (p.slot === this.slot ? '自己 · ' : '队友 · ') + getCharacter(p.hero).name;
+    title.textContent = translate((p.slot === this.slot ? '自己 · ' : '队友 · ') + getCharacter(p.hero).name);
     const hp = document.createElement('span');
-    hp.textContent = '生命 ' + p.hp + '/' + p.maxHp;
+    hp.textContent = translate('生命 ' + p.hp + '/' + p.maxHp);
     const bar = document.createElement('progress');
     bar.max = p.maxHp;
     bar.value = p.hp;
-    bar.setAttribute('aria-label', title.textContent + '生命');
+    bar.setAttribute('aria-label', translate(title.textContent + '生命'));
     const status = document.createElement('small');
-    status.textContent = checkpoint ? '阶段告捷' : p.ready ? '已选定' : '选择中';
+    status.textContent = translate(checkpoint ? '阶段告捷' : p.ready ? '已选定' : '选择中');
     row.append(portrait, title, hp, bar, status);
     if(p.stars?.length) {
       const stars=document.createElement('small');
       stars.className='coop-party-stars';
-      stars.textContent=p.stars.map(k=>networkStars.find(s=>s.id===k)?.name).filter(Boolean).join(' · ');
+      stars.textContent=translate(p.stars.map(k=>networkStars.find(s=>s.id===k)?.name).filter(Boolean).join(' · '));
       row.append(stars);
     }
     return row;
@@ -758,11 +846,11 @@ export class CoopScene extends Phaser.Scene {
     this.panel.classList.add('coop-draft');
     const party = document.createElement('div');
     party.className = 'coop-party';
-    party.setAttribute('aria-label', '队伍状态');
+    party.setAttribute('aria-label', translate('队伍状态'));
     const members = [...message.party].sort((a, b) => Number(b.slot === this.slot) - Number(a.slot === this.slot));
     const company=members.find(m=>m.slot===this.slot)?.company;
     if(company&&!message.checkpoint){
-      const label=document.createElement('small');label.textContent='钱币 '+company.coins+' · 部曲 '+company.men+'/'+company.cap+' · 阵亡 '+company.deaths;
+      const label=document.createElement('small');label.textContent=translate('钱币 '+company.coins+' · 部曲 '+company.men+'/'+company.cap+' · 阵亡 '+company.deaths);
       party.append(label);const button=this.button('招募三人 · '+company.cost+'钱',()=>this.send({type:'recruit',receipt:company.receipt,wave:message.wave}));
       button.disabled=company.coins<company.cost||company.men+3>company.cap||!!members.find(m=>m.slot===this.slot)?.ready;party.append(button);
     }
@@ -790,8 +878,8 @@ export class CoopScene extends Phaser.Scene {
       card.append(actions);
       const votes = message.votes ?? [];
       const mine = votes[this.slot], other = votes[1-this.slot];
-      this.status.textContent = mine && other && mine!==other ? '两人选择不同，可改选或收兵结算' :
-        mine ? '已确认，等待战友' : other ? '战友已选择，请确认去向' : '两人选择相同后继续，一人收兵即可结算';
+      this.status.textContent = translate(mine && other && mine!==other ? '两人选择不同，可改选或收兵结算' :
+        mine ? '已确认，等待战友' : other ? '战友已选择，请确认去向' : '两人选择相同后继续，一人收兵即可结算');
       {
         for (const choice of message.continuation??['endless']) {
           const label = choice==='ghost'?'挑战鬼将 · '+(message.mythicSize??10)+'阵':choice==='divine'?'挑战神将 · '+(message.mythicSize??10)+'阵':'进入无尽';
@@ -803,21 +891,21 @@ export class CoopScene extends Phaser.Scene {
         actions.append(this.button('结束并结算',() => this.send({type:'finish',wave:message.wave})));
       }
     } else {
-      this.status.textContent = message.choices.length ? '选择本阵奖励，两人选定后进入下一阵' : `已就绪 ${message.ready}/2 · 等待队友`;
+      this.status.textContent = translate(message.choices.length ? '选择本阵奖励，两人选定后进入下一阵' : `已就绪 ${message.ready}/2 · 等待队友`);
       for (const id of message.choices) {
         const reward = REWARDS.get(id);
         if (!reward) continue;
         const choice = this.button('', () => {
           if (!this.send({ type: 'reward', id })) {
-            this.status.textContent='等待连接恢复后再选择奖励';
+            this.status.textContent=translate('等待连接恢复后再选择奖励');
             return;
           }
           for (const option of card.querySelectorAll<HTMLButtonElement>('.coop-reward')) option.disabled = true;
         });
         const name = document.createElement('strong');
-        name.textContent = id===EMBER.id?'火种 · Lv.'+((members.find(m=>m.slot===this.slot)?.ember??0)+1):reward.name;
+        name.textContent = translate(id===EMBER.id?'火种 · Lv.'+((members.find(m=>m.slot===this.slot)?.ember??0)+1):reward.name);
         const detail = document.createElement('span');
-        detail.textContent = reward.detail;
+        detail.textContent = translate(reward.detail);
         choice.classList.add('coop-reward');
         choice.append(name, detail);
         card.append(choice);
@@ -860,7 +948,7 @@ export class CoopScene extends Phaser.Scene {
         if (Number(body.frame.name) !== frame && body.texture.has(String(frame))) body.setFrame(frame);
       }
       body.setDepth(body.y / 10);
-      label.setPosition(body.x, body.y - body.displayHeight * .78 - 8).setDepth(81);
+      label.setPosition(body.x, body.y - (view.lastSeen!==undefined ? 78 : body.displayHeight) * .78 - 8).setDepth(81);
     };
     this.fighters.forEach((v,id)=>smooth(v,(id===this.slot?frame.latest:frame.b).party.get(id),id===this.slot));
     this.foes.forEach((v,id)=>smooth(v,frame.b.foes.get(id)));

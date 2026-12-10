@@ -192,7 +192,7 @@ export class WeaponBranches {
       for (const b of parts) {
         if (!b.visible || !b.texture) continue;
         const g = s.add.image(b.x, b.y, b.texture.key, b.frame.name).setOrigin(b.originX, b.originY).setDisplaySize(b.displayWidth, b.displayHeight).setFlipX(b.flipX)
-          .setTintFill(0xdcecff).setAlpha(.5).setDepth(b.depth - .01).setName('longdan-ghost');
+          .setTint(0xc4e3ff).setAlpha(.5).setDepth(b.depth - .01).setName('longdan-ghost');
         s.tweens.add({ targets: g, alpha: 0, duration: 260, onComplete: () => g.destroy() });
       }
     };

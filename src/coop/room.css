@@ -190,3 +190,23 @@
 .coop-reconnect { position:fixed; z-index:100020; top:max(116px,env(safe-area-inset-top)); left:50%; transform:translateX(-50%); max-width:calc(100vw - 24px); box-sizing:border-box; padding:12px 18px; border:1px solid #ae8b50; background:rgba(29,21,14,.94); color:#f2dfb5; font:600 15px/1.5 serif; text-align:center; pointer-events:none; }
 
 .coop-during-battle > .coop-order { top: calc(max(12px, env(safe-area-inset-top)) + 52px); min-height: 44px; }
+
+:lang(en).coop-layer, :lang(en).coop-reconnect {
+  font-family: "Segoe UI", system-ui, sans-serif;
+}
+.coop-layer:lang(en) :is(h1,h2,.coop-feature strong,.coop-member strong) {
+  font-family: Georgia, "Times New Roman", serif;
+  letter-spacing: normal;
+}
+.coop-layer:lang(en) .coop-primary { letter-spacing: .025em; }
+.coop-layer:lang(en) input::placeholder { text-transform: none; }
+.coop-layer:lang(en) .coop-hero-grid { grid-template-columns: repeat(auto-fit,minmax(78px,1fr)); }
+.coop-layer:lang(en) .coop-feature span {
+  max-width: 40ch;
+  text-shadow: 0 1px 4px #150f0a, 0 0 12px #150f0a;
+}
+@media (max-width: 680px) {
+  .coop-layer:lang(en) .coop-card h1 { font-size: clamp(25px,7.2vw,32px); }
+  .coop-layer:lang(en) .coop-entries > section + section { grid-template-columns: 1fr; gap: 6px; }
+  .coop-layer:lang(en) .coop-entries > section:first-child > button { grid-column: 1/-1; }
+}

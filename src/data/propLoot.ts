@@ -13,6 +13,8 @@ import { BASE_ITEMS, QUALITY_ORDER, rollBaseItem, rollItem, type AffixId, type I
  * 障碍物掉的兵装最高蓝色（紫 / 金只从首领、精锐来），每关最多 PROP_LOOT.perStageItems 件。
  */
 export type PropLootKind = 'weapons' | 'armor' | 'crate' | 'coins' | 'grain' | 'heal' | 'none';
+/** Default durability of ordinary wooden field gear, including bow racks. */
+export const FIELD_GEAR_HP = 36;
 export const PROP_LOOT = {
   perStageItems: 2,
   qualityCap: 'blue' as ItemQuality,

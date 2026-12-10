@@ -4,7 +4,7 @@ import { WAR, warFrame } from './WarStyle';
 import { inkPlate } from './HomeCommand';
 import { DEPTH, FONT, HEADING_FONT, GAME_HEIGHT as H, GAME_WIDTH as W, IS_DESKTOP as D } from '../config';
 import { LEGION, ORDERS, TROOPS, TROOP_KINDS, INITIAL_TROOPS, type TroopKind, legionStatusText } from '../data/legion';
-import type { Legion } from '../systems/Legion';
+import type { Legion, SquadTeam } from '../systems/Legion';
 import { loadTroopPortraits, portraitHeadY, portraitKey } from '../systems/TroopPortraits';
 import { artStyle } from '../systems/ArtStyle';
 import { hotkeyLabel } from '../data/hotkeys';
@@ -35,6 +35,15 @@ export class LegionUI {
   private readonly order: Phaser.GameObjects.Text;
   private readonly orderPlate: Phaser.GameObjects.Graphics;
   private readonly orderHint: Phaser.GameObjects.Text;
+  reinforcementTeam: SquadTeam = 'A';
+  private readonly teamButtons = new Map<SquadTeam, Phaser.GameObjects.Text>();
+  commandMenu?: () => void;
+  private press?: { id:number; timer:Phaser.Time.TimerEvent };
+  private cancelPress():void {
+    this.press?.timer.remove();
+    this.press=undefined;
+    this.orderPlate.setAlpha(.8);
+  }
   /** 电脑版军令圆钮（2026-11-17 用户批准 UI 审查 H：与「用药 / 加点」同款圆钮，手绘盾 / 箭图标）。 */
   private orderIcon?: Phaser.GameObjects.Image; private readonly orderCx = W - 58; private readonly orderCy = H - 104;
   private keyHint?: Phaser.GameObjects.Text;
@@ -68,14 +77,28 @@ export class LegionUI {
     this.status = text(28, 115, '', 15).setStroke('#171a13', 2);
     this.orderPlate = scene.add.graphics().setScrollFactor(0);
     this.order = (D ? text(this.orderCx - 32, this.orderCy - 32, '', 13).setPadding(0, 68, 0, 0).setFixedSize(64, 88).setAlign('center').setStroke('#17140d', 3) : text(this.orderX, this.orderY, '', 16).setPadding(32, 9, 0, 0).setFixedSize(this.orderW, this.orderH))
-      .setInteractive({ useHandCursor: true }).setAlpha(D ? 1 : .9)
-      .on('pointerdown', () => { this.orderPlate.setAlpha(.55); order(); })
-      .on('pointerup', () => this.orderPlate.setAlpha(.8))
+      .setName('squad-stance').setInteractive({ useHandCursor: true }).setAlpha(D ? 1 : .9)
+      .on('pointerdown', (p:Phaser.Input.Pointer,_x:number,_y:number,ev:Phaser.Types.Input.EventData) => {
+        ev?.stopPropagation();
+        if(this.press || !p.primaryDown)return;
+        this.orderPlate.setAlpha(.55);
+        if(!this.commandMenu){order();return;}
+        this.press={id:p.id,timer:scene.time.delayedCall(380,()=>{
+          this.cancelPress();
+          if(p.isDown && this.hud.visible && this.order.visible)this.commandMenu?.();
+        })};
+      })
+      .on('pointerup', (p:Phaser.Input.Pointer,_x:number,_y:number,ev:Phaser.Types.Input.EventData) => {
+        ev?.stopPropagation();
+        if(this.press?.id===p.id){this.cancelPress();order();}
+        this.orderPlate.setAlpha(.8);
+      })
       .on('pointerover', () => this.orderPlate.setAlpha(1))
-      .on('pointerout', () => this.orderPlate.setAlpha(.8));
+      .on('pointerout', (p:Phaser.Input.Pointer) => {if(!this.press || this.press.id===p.id)this.cancelPress();});
     this.orderPlate.setAlpha(.8);
-    // 说明行不再显示（军令名已说明含义）；保留对象以免改动其它逻辑
-    this.orderHint = text(this.orderX + 32, this.orderY + this.orderH, '', 10).setColor('#acbeb0').setVisible(false);
+    this.orderHint = text(D ? this.orderCx : this.orderX+this.orderW/2,D ? this.orderCy+57 : this.orderY+this.orderH+3,'长按军令',D?11:14)
+      .setOrigin(.5,0).setColor('#d0c3a5').setStroke('#20180e',2).setVisible(false);
+    scene.events.once('shutdown',()=>this.cancelPress());
     const key = this.keyHint = (D ? text(this.orderCx + 26, this.orderCy + 24, hotkeyLabel('order'), 11).setName('hud-order-key').setColor('#e8d3a6').setStroke('#120904', 3) : text(this.orderX + this.orderW - 14, this.orderY + this.orderH / 2, '⇄', 10).setColor('#9fa592')).setAlpha(D ? .9 : .7).setOrigin(.5);
     if (D && scene.textures.exists('hud_order_guard')) this.orderIcon = scene.add.image(this.orderCx, this.orderCy, 'hud_order_guard').setDisplaySize(40, 40).setScrollFactor(0);
     this.hud.add([this.status, this.orderPlate, ...(this.orderIcon ? [this.orderIcon] : []), this.order, this.orderHint, key]);
@@ -89,6 +112,16 @@ export class LegionUI {
     this.summary = text(W / 2, D ? 96 : 122, '', 14).setOrigin(.5, 0);
     this.flourish = scene.add.graphics().setScrollFactor(0);
     this.panel.add([this.flourish, this.heading, this.summary]);
+    for (const team of ['A', 'B'] as const) {
+      const tab = button('', () => {
+        if (!this.army?.squadsEnabled || this.mode !== 'wave') return;
+        this.reinforcementTeam = team;
+        this.repaint();
+      }).setName('recruit-team-' + team).setOrigin(.5, 1).setFontSize(D ? 14 : 18)
+        .setPadding(12, D ? 4 : 16).setVisible(false);
+      this.teamButtons.set(team, tab);
+      this.panel.add(tab);
+    }
     for (const kind of TROOP_KINDS) {
       const root = scene.add.container(0, 0).setScrollFactor(0);
       const bg = scene.add.rectangle(0, 0, 200, 200, 0x24362e, 0).setStrokeStyle(0).setOrigin(0).setScrollFactor(0);
@@ -228,7 +261,7 @@ export class LegionUI {
     const tw = row.tag.width + 18, th = row.tag.height + 6, tx = row.tag.x - tw / 2, ty = row.tag.y - th / 2;
     g.fillStyle(ROLE_TINT[row.kind], .95).fillRoundedRect(tx, ty, tw, th, 4).lineStyle(1, gold, .6).strokeRoundedRect(tx, ty, tw, th, 4);
   }
-  render(army: Legion, mode: 'wave' | 'rest', options: TroopKind[] = []): void { if (this.mode !== mode) this.page = 0; this.army = army; this.mode = mode; this.options = options; this.repaint(); }
+  render(army: Legion, mode: 'wave' | 'rest', options: TroopKind[] = []): void { if (this.mode !== mode) this.page = 0; this.army = army; this.mode = mode; this.options = options; this.reinforcementTeam = army.recruitSquad; this.repaint(); }
   private repaint(): void {
     const army = this.army; if (!army) return;
     const wave = this.mode === 'wave';
@@ -239,12 +272,26 @@ export class LegionUI {
     const cards = wave && RECRUIT_V2 ? 4 : 3, cardGapX = cards === 4 ? 12 : 16;
     const waveCardH = D ? 262 : cards === 4 ? 150 : 176, waveGap = D ? 16 : cards === 4 ? 16 : 22, waveTop = D ? 150 : Math.max(196, Math.round((H - (waveCardH * cards + waveGap * (cards - 1))) / 2) + 6);
     this.backdrop.setFillStyle(0x0c0906, wave ? .62 : 0);
-    this.heading.setY(wave ? waveTop - (D ? 100 : 124) : D ? 22 : 62).setColor(wave ? '#f6dc9a' : '#eee2c1');
-    this.summary.setY(wave ? waveTop - (D ? 46 : 62) : D ? 61 : 112).setColor(wave ? '#d9c79f' : '#eee2c1');
+    const assigning = wave && army.squadsEnabled;
+    const headerTop = waveTop - (assigning ? (D ? 12 : 25) : 0);
+    this.heading.setY(wave ? headerTop - (D ? 100 : 124) : D ? 22 : 62).setColor(wave ? '#f6dc9a' : '#eee2c1');
+    this.summary.setY(wave ? headerTop - (D ? 46 : 62) : D ? 61 : 112).setColor(wave ? '#d9c79f' : '#eee2c1');
     this.flourish.clear();
-    if (wave) { const fy = waveTop - (D ? 56 : 74), fx = W / 2; this.flourish.lineStyle(1, WAR.gold, .7).lineBetween(fx - 130, fy, fx - 10, fy).lineBetween(fx + 10, fy, fx + 130, fy).fillStyle(0xf3d48a, 1).fillTriangle(fx - 5, fy, fx, fy - 5, fx + 5, fy).fillTriangle(fx - 5, fy, fx, fy + 5, fx + 5, fy); }
+    if (wave) { const fy = headerTop - (D ? 56 : 74), fx = W / 2; this.flourish.lineStyle(1, WAR.gold, .7).lineBetween(fx - 130, fy, fx - 10, fy).lineBetween(fx + 10, fy, fx + 130, fy).fillStyle(0xf3d48a, 1).fillTriangle(fx - 5, fy, fx, fy - 5, fx + 5, fy).fillTriangle(fx - 5, fy, fx, fy + 5, fx + 5, fy); }
     this.heading.setText(wave ? '战斗支援'  : '黄巾已破 · 战后休整').setFontFamily(wave && D ? HEADING_FONT : FONT).setStroke(wave && D ? '#120904' : '#101910', wave && D ? 4 : 1);
-    this.summary.setText(wave ? (D ? `免费 ×${army.freeRecruitCount} · 兵力 ${army.count}` : `免费招募 ${army.freeRecruitCount} 人 · 点选兵种卡入队　当前兵力 ${army.count}`) : `随军钱币 ${army.food}　当前兵力：${army.count}　阵亡 ${army.dead}\n仅开放刀盾、长枪、弓箭兵 · 使用本局钱币`).setAlign('center');
+    const roster = army.units.filter(u => u.active && !u.garrison);
+    for (const [team, tab] of this.teamButtons) {
+      tab.setVisible(assigning);
+      if (!assigning) continue;
+      const selected = team === this.reinforcementTeam;
+      tab.setText(`${team}队 · ${roster.filter(u => u.squad === team).length}人`)
+        .setPosition(W / 2 + (team === 'A' ? -1 : 1) * (D ? 56 : 68), waveTop - 3)
+        .setColor(selected ? '#ffe2aa' : '#cabda6').setBackgroundColor(selected ? '#69482b' : '#29231c');
+    }
+    const supportSummary = assigning
+      ? `援兵 ${army.freeRecruitCount} 人 · 本次补入 ${this.reinforcementTeam}队`
+      : D ? `免费 ×${army.freeRecruitCount} · 兵力 ${army.count}` : `免费招募 ${army.freeRecruitCount} 人 · 点选兵种卡入队　当前兵力 ${army.count}`;
+    this.summary.setText(wave ? supportSummary : `随军钱币 ${army.food}　当前兵力：${army.count}　阵亡 ${army.dead}\n仅开放刀盾、长枪、弓箭兵 · 使用本局钱币`).setAlign('center');
     this.close.setText(wave ? (D ? '跳过 · 继续战斗' : '跳过本次 · 继续战斗') : '率军出征 · 虎牢关').setFontFamily(wave && D ? HEADING_FONT : FONT);
     this.closeInk?.setVisible(false); this.closeFrame.clear();
     // 电脑版「跳过」：一行文字 + 细金线框（不用泼墨）
@@ -270,7 +317,7 @@ export class LegionUI {
     const visible = wave ? this.options : D ? pool : pool.slice(this.page * 4, this.page * 4 + 4);
     for (const row of this.rows) {
       const index = visible.indexOf(row.kind); row.root.setVisible(index >= 0); if (index < 0) continue;
-      const level = army.levels[row.kind], count = army.units.filter(u => u.active && u.kind === row.kind).length;
+      const level = army.levels[row.kind], count = roster.filter(u => u.kind === row.kind).length;
       const width = wave ? D ? (cards === 4 ? 208 : 232) : W - 72 : D ? (W - 70) / 4 : (W - 54) / 2;
       const height = wave ? waveCardH : D ? 166 : 245;
       const x = wave ? D ? (W - (width * cards + cardGapX * (cards - 1))) / 2 + index * (width + cardGapX) : 36 : D ? 20 + index % 4 * (width + 10) : 18 + index % 2 * (width + 18);
@@ -302,6 +349,10 @@ export class LegionUI {
         row.detail.setText(String(count)).setFontFamily(HEADING_FONT).setFontSize(14).setColor('#fff3d6').setStroke('#120904', 2).setWordWrapWidth(0).setLineSpacing(0).setAlign('center');
         { const bw = Math.round(width * .6); row.buy.setFontFamily(HEADING_FONT).setFontStyle('bold').setText('招募入队').setFontSize(14).setStroke('#120904', 2).setFixedSize(bw, 0).setPosition(Math.round((width - bw) / 2), 210); }
       } else { row.title.setFontFamily(FONT).setStroke('#101910', 1); row.tag.setFontFamily(FONT); row.buy.setFontFamily(FONT).setFontStyle('').setStroke('#101910', 1); row.ink?.setVisible(false); }
+      if (assigning) {
+        const here = roster.filter(u => u.kind === row.kind && u.squad === this.reinforcementTeam).length;
+        row.buy.setText(`${this.reinforcementTeam}队 ${here} → ${here + army.freeRecruitCount}人`);
+      }
       if (wave) this.paintWaveCard(row);
     }
     // 「跳过」：电脑版细金线框（文字对象原点在上方居中）
@@ -317,20 +368,22 @@ export class LegionUI {
    * squad：部曲开放没有（mechanic-rollout #5，1-2）。原则（11-21 用户试玩「1-1 看不到自己军粮」）：资源和状态数字尽量显示，没开放的操作按钮才隐藏——
    * 随军粮从 1-1 起就显示（打怪、拆营帐会掉）；「兵力 / 阵亡」和护阵 / 出击按钮等部曲开放再出现。
    */
-  update(army: Legion, visible: boolean, squad = true): void {
+  update(army: Legion, visible: boolean, squad = true, stance=army.order, scope:'all'|'A'|'B'='all'): void {
+    if((!visible || !squad) && this.press)this.cancelPress();
+    this.orderHint.setVisible(squad && !!this.commandMenu);
     this.hud.setVisible(visible); if (!visible) return;
     this.status.setText(legionStatusText(army.count, army.dead, squad));
     if (squad !== this.orderShown) { this.orderShown = squad; for (const o of [this.orderPlate, this.orderIcon, this.order, this.keyHint]) o?.setVisible(squad); if (squad) this.order.setInteractive({ useHandCursor: true }); else this.order.disableInteractive(); }
-    if (squad) this.paintOrder(army);
+    if (squad) this.paintOrder(stance,scope);
   }
   private orderShown = true;
-  private paintOrder(army: Legion): void {
-    if (this.orderState === army.order) return;
-    this.orderState = army.order;
-    const guard = army.order === 'guard', x = this.orderX, y = this.orderY, width = this.orderW, height = this.orderH;
+  private paintOrder(stance: Legion['order'],scope:'all'|'A'|'B'): void {
+    const state=stance+scope;
+    if (this.orderState === state) return;
+    this.orderState = state;
+    const guard = stance === 'guard', x = this.orderX, y = this.orderY, width = this.orderW, height = this.orderH;
     const color = guard ? 0x83c8b3 : 0xe9b777, g = this.orderPlate;
-    this.order.setText(ORDERS[army.order]).setColor(guard ? '#ddf3e9' : '#ffdfb4');
-    this.orderHint.setText(guard ? '跟随护卫' : '主动迎敌');
+    this.order.setText((scope==='all'?'':scope+'·')+ORDERS[stance]).setColor(guard ? '#ddf3e9' : '#ffdfb4');
     if (D) { // 圆钮：漆底描金圈 + 手绘图标（护阵盾 / 出击箭），下方军令名
       const ox = this.orderCx, oy = this.orderCy;
       g.clear().fillStyle(0x000000, .35).fillCircle(ox, oy + 2, 30).fillStyle(0x1b120b, .95).fillCircle(ox, oy, 29).lineStyle(2.5, guard ? 0xc9a35e : 0xe0a35a, 1).strokeCircle(ox, oy, 29).lineStyle(1, 0xf3d48a, .45).strokeCircle(ox, oy, 24);

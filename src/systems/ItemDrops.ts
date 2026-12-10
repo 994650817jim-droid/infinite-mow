@@ -1,3 +1,4 @@
+import { FIELD_PAINT } from '../ui/FieldPaint';
 import Phaser from 'phaser';
 import { actorDepth, FONT } from '../config';
 import { QUALITY_ORDER, capLootQuality, relicsForStage, rollRelic } from '../data/items';
@@ -10,7 +11,7 @@ import { ensureLootBeam, lootBeam } from './LootBeam';
 import { mechOpen } from '../data/mechanicUnlocks';
 
 interface GroundItem { item: ItemInstance; root: Phaser.GameObjects.Container; x: number; y: number }
-interface Chest { img: Phaser.GameObjects.Image; glow: Phaser.GameObjects.Ellipse; x: number; y: number }
+interface Chest { img: Phaser.GameObjects.Image; glow: Phaser.GameObjects.Image; x: number; y: number }
 interface KilledEnemy { kind: string; x: number; y: number }
 
 /**
@@ -111,19 +112,16 @@ export class ItemDrops {
     const q = QUALITIES[item.quality], s = this.scene;
     const root = s.add.container(x, y).setDepth(actorDepth(y) + .2).setName('item-drop');
     const beamH = item.quality === 'white' ? 28 : item.quality === 'green' ? 40 : 58 + (item.quality === 'orange' ? 26 : 0);
-    const glow = s.add.ellipse(0, 4, 40, 14, q.color, .45);
-    const beam = s.add.rectangle(0, -beamH / 2 + 4, 6, beamH, q.color, .55);
-    const frame = s.add.graphics(); frame.fillStyle(0x1b120b, .9).fillRoundedRect(-14, -26, 28, 28, 5); frame.lineStyle(2, q.color, 1).strokeRoundedRect(-14, -26, 28, 28, 5);
+    const frame = s.add.image(0, -12, 'ui_card').setDisplaySize(31, 31).setTint(q.color);
     const ic = itemIcon(s, item), icon = s.add.image(0, -12, ic.key, ic.frame).setDisplaySize(ic.art ? 25 : 22, ic.art ? 25 : 22);
-    // 品质光柱：手绘序列帧就绪时替换程序画的光圈 + 光柱（LootBeam.ts），否则沿用旧的
-    const painted = lootBeam(s, item.quality, q.color);
-    if (painted) { glow.destroy(); beam.destroy(); root.add([painted, frame, icon]); } else root.add([glow, beam, frame, icon]);
+    const beam = lootBeam(s, item.quality, q.color) ?? s.add.image(0, 4, FIELD_PAINT, 'meteor').setOrigin(.5, 1).setDisplaySize(12, beamH).setTint(q.color).setAlpha(.65);
+    root.add([beam, frame, icon]);
     s.tweens.add({ targets: [frame, icon], y: '-=4', duration: 700, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
     const g = { item, root, x, y }; this.ground.push(g); return g;
   }
 
   spawnChest(x: number, y: number): Chest {
-    const s = this.scene, glow = s.add.ellipse(x, y + 10, 70, 22, 0xf3d48a, .3).setDepth(actorDepth(y) - .1).setBlendMode(Phaser.BlendModes.ADD).setName('item-chest-glow');
+    const s = this.scene, glow = s.add.image(x, y + 10, FIELD_PAINT, 'spin').setDisplaySize(70, 22).setTint(0xf3d48a).setAlpha(.3).setDepth(actorDepth(y) - .1).setBlendMode(Phaser.BlendModes.ADD).setName('item-chest-glow');
     const img = s.add.image(x, y, 'item_chest', 0).setDisplaySize(48, 40).setDepth(actorDepth(y)).setName('item-chest');
     s.tweens.add({ targets: glow, alpha: .12, duration: 650, yoyo: true, repeat: -1 });
     const c = { img, glow, x, y }; this.chests.push(c); return c;

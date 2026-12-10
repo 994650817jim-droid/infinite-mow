@@ -67,6 +67,7 @@ export interface CardHost {
   momentum: () => boolean; startMomentum: () => void;
   jinnangHeld: () => boolean;
   giveJinnang: (id: JinnangId) => void;
+  escortAvailable?: () => boolean;
   escort: (n: number, ms: number) => void;
   general: (name: string, n: number, ms: number) => void;
   addGrain: (n: number) => void;
@@ -80,42 +81,43 @@ export interface CardHost {
 }
 
 /** 新卡：categoryLabel 只写类别，有效范围走卡底徽记（scope：本关有效 / 本次征程 / 一次性）。 */
-const card = (id: string, name: string, desc: string, label: string, icon: string, scope: NonNullable<UpgradeOption['scope']>, apply: () => void): UpgradeOption => ({ id, name, desc, kind: 'foundation', categoryLabel: label, scope, icon, apply: () => apply() });
+const card = (id: string, name: string, desc: string, label: string, icon: string, scope: NonNullable<UpgradeOption['scope']>, apply: () => void, available?: () => boolean): UpgradeOption => ({ available, id, name, desc, kind: 'foundation', categoryLabel: label, scope, icon, apply: () => apply() });
 const pickOf = <T,>(a: readonly T[], rnd: () => number): T => a[Math.floor(rnd() * a.length) % a.length];
 
 export function make(kind: NewCardKind, h: CardHost, rnd: () => number): UpgradeOption | null {
   if (kind === 'fortune' && !mechOpen('fortune')) return null; // 「战场机缘」卡随机缘事件一起 2-1 开放
   if (kind === 'fortune') {
     const pool = FORTUNE_BUFFS.filter(b => (h.taken[b.id] ?? 0) < FORTUNE.maxSame);
-    if (!h.momentum() && rnd() < .2) { const M = NEW_CARDS.momentum; return card('new_momentum', '乘胜追击', `每杀 ${M.per} 敌，伤害 +${Math.round(M.step * 100)}%\n最多 +${Math.round(M.max * M.step * 100)}%`, '战场机缘', 'growth_icon_might', 'stage', () => h.startMomentum()); }
+    if (!h.momentum() && rnd() < .2) { const M = NEW_CARDS.momentum; return card('new_momentum', '乘胜追击', `每杀 ${M.per} 敌，伤害 +${Math.round(M.step * 100)}%\n最多 +${Math.round(M.max * M.step * 100)}%`, '战场机缘', 'growth_icon_might', 'stage', () => h.startMomentum(), () => !h.momentum()); }
     if (!pool.length) return null;
     const b = pickOf(pool, rnd);
-    return card('new_' + b.id, b.name, b.desc, '战场机缘', b.icon, 'stage', () => h.applyBuff(b));
+    return card('new_' + b.id, b.name, b.desc, '战场机缘', b.icon, 'stage', () => h.applyBuff(b), () => (h.taken[b.id] ?? 0)<FORTUNE.maxSame);
   }
   if (kind === 'jinnang') {
     if (h.jinnangHeld() || !mechOpen('jinnang')) return null; // 玩法逐章解锁：锦囊第一章通关（诸葛亮来信）后开放
     const id = pickOf(Object.keys(JINNANG) as JinnangId[], rnd), j = JINNANG[id];
-    return card('jinnang_' + id, '锦囊 · ' + j.name, j.desc + '\n按 ' + hotkeyLabel('reroll') + ' 使用 · 限持 1 个', '锦囊', j.icon, 'once', () => h.giveJinnang(id));
+    return card('jinnang_' + id, '锦囊 · ' + j.name, j.desc + '\n按 ' + hotkeyLabel('reroll') + ' 使用 · 限持 1 个', '锦囊', j.icon, 'once', () => h.giveJinnang(id), () => !h.jinnangHeld());
   }
-  if (kind === 'troops') { const T = NEW_CARDS.troops; return card('new_troops', '援军', `义军 ${T.n} 人随你冲阵 ${T.ms / 1000} 秒`, '兵源', 'growth_icon_tiger_tally', 'once', () => h.escort(T.n, T.ms)); }
+  if ((kind==='troops' || kind==='general') && h.escortAvailable?.()===false) return null;
+  if (kind === 'troops') { const T = NEW_CARDS.troops; return card('new_troops', '援军', `义军 ${T.n} 人随你冲阵 ${T.ms / 1000} 秒`, '兵源', 'growth_icon_tiger_tally', 'once', () => h.escort(T.n, T.ms),h.escortAvailable); }
   if (kind === 'general') {
     const names = ERA_GENERALS[Math.max(0, Math.min(11, (h.era ?? h.chapter) - 1))], name = pickOf(names, rnd), G = NEW_CARDS.general, n = G.n(h.chapter);
-    return card('new_general', '名将来投 · ' + name, `${name}率 ${n} 名部众来投\n随你冲阵 ${G.ms / 1000} 秒`, '名将来投', 'growth_icon_wanrendi', 'once', () => h.general(name, n, G.ms));
+    return card('new_general', '名将来投 · ' + name, `${name}率 ${n} 名部众来投\n随你冲阵 ${G.ms / 1000} 秒`, '名将来投', 'growth_icon_wanrendi', 'once', () => h.general(name, n, G.ms),h.escortAvailable);
   }
   if (kind === 'supply') { const g = NEW_CARDS.supply.grain(h.chapter); return card('new_supply', '军资', `随军钱币 +${g}\n立即回复 ${Math.round(NEW_CARDS.supply.heal * 100)}% 生命`, '军资', 'growth_icon_pickup', 'once', () => { h.addGrain(g); h.healFrac(NEW_CARDS.supply.heal); }); }
   if (kind === 'gamble') {
     const ids = (Object.keys(GAMBLES) as GambleId[]).filter(id => !h.gambleTaken(id)); if (!ids.length) return null;
     const id = pickOf(ids, rnd), g = GAMBLES[id];
-    return card('gamble_' + id, '赌命 · ' + g.name, g.desc, '赌命', g.icon, 'stage', () => h.gamble(id));
+    return card('gamble_' + id, '赌命 · ' + g.name, g.desc, '赌命', g.icon, 'stage', () => h.gamble(id), () => !h.gambleTaken(id));
   }
   if (kind === 'bounty') {
     const ids = (Object.keys(BOUNTIES) as BountyId[]).filter(id => h.bountyOpen(id)); if (!ids.length) return null;
     const id = pickOf(ids, rnd), b = BOUNTIES[id];
-    return card('bounty_' + id, b.name, b.desc, '悬赏军令', b.icon, 'stage', () => h.bounty(id));
+    return card('bounty_' + id, b.name, b.desc, '悬赏军令', b.icon, 'stage', () => h.bounty(id), () => h.bountyOpen(id));
   }
   const ss = h.manualSchools(); if (!ss.length) return null;
   const s = pickOf(ss, rnd), d = SCHOOLS[s];
-  return card('new_manual_' + s, '研读心法 · ' + d.name, `${d.name}势 +1\n每派限研读一次`, '心法', 'growth_icon_eight_trigrams', 'run', () => h.readManual(s));
+  return card('new_manual_' + s, '研读心法 · ' + d.name, `${d.name}势 +1\n每派限研读一次`, '心法', 'growth_icon_eight_trigrams', 'run', () => h.readManual(s), () => h.manualSchools().includes(s));
 }
 
 /** 抽 n 张新卡（按本章权重、类不重复；某类出不了就跳过）。 */

@@ -2,6 +2,7 @@ import { battleOwnerActive, battlePageOwner, registerBattlePage } from './Battle
 import { withGauntletLock } from './GauntletSaveLock';
 import { PROGRESS_KEYS, activeSlot, recoverSlotTransfer } from './SaveSlots';
 import { pageRetired, writerKey } from './SlotLocalView';
+import { INTEL_KEY, type SortieIntel } from '../data/campaignIntel';
 
 export const BATTLE_SNAPSHOT_KEY = 'im_battle_snapshot';
 export const BOOT_TO_KEY = 'im_boot_to';
@@ -79,6 +80,16 @@ async function checkpoint(label?:string,stillNeeded=()=>true):Promise<void>{
 }
 export const openBattleCheckpoint=(label:string,stillNeeded=()=>true)=>checkpoint(label,stillNeeded);
 export const recoverAbandonedCampaign=()=>checkpoint();
+
+/** Intel is a pre-sortie choice, so rollback restores the same choice and seed. */
+export function rememberSortieIntel(intel: SortieIntel): void {
+  const saved = read();
+  if (!saved || saved.slot !== activeSlot() || !ownsSnapshot(saved)) return;
+  const value = JSON.stringify(intel);
+  saved.keys[INTEL_KEY] = value;
+  localStorage.setItem(BATTLE_SNAPSHOT_KEY, JSON.stringify(saved));
+  localStorage.setItem(INTEL_KEY, value);
+}
 
 export function commitBattle(keepWriter=false):void {
   if(!ownsSnapshot(read()))return;

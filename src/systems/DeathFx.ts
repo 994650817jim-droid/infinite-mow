@@ -1,9 +1,10 @@
 import Phaser from 'phaser';
-import { IS_DESKTOP } from '../config';
+import { DEPTH, IS_DESKTOP } from '../config';
 import { SKILL_FX } from './SkillFxSheets';
 import { ART_V2_FILES, isV2Texture, regridV2 } from './ArtStyle';
 import { deathFxOn } from './BattleSettings';
 import { takeFlashSlot, type Enemy } from '../entities/Enemy';
+import { INFANTRY_DEATH, infantryFallArt, type FallDirection } from './InfantryDeathArt';
 
 /**
  * 敌军死亡特效（2026-11-18 用户选定 B「脚下尘土」，样片见分支 claude/death-fx-proto）。默认对所有普通敌人生效；
@@ -39,7 +40,7 @@ export const PROPS = 'fx_death_props';
 export type DeathProp = 'blade' | 'spear' | 'bow' | 'rattan' | 'tower';
 const PROP_FRAME: Record<DeathProp | 'turban', number> = { blade: 0, spear: 1, bow: 2, rattan: 3, tower: 4, turban: 5 };
 /** 每次击杀的变化（GameScene.deathOptsOf 按兵种 / 章节 / 受击类型算出）。 */
-export interface DeathOpts { heavy?: boolean; turban?: boolean; weapon?: DeathProp; horse?: boolean }
+export interface DeathOpts { strikeAngle?:number; commander?:boolean; heavy?: boolean; turban?: boolean; weapon?: DeathProp; horse?: boolean }
 /** 放走的战马：优先用专属的暗橄榄褐敌军战马图（4×4），没有就退回通用白马图 + 乘色（HeroMount 也用这张，可能已载入）。 */
 const HORSE_BROWN = 'horse_v2_enemy_brown_walk', HORSE_GENERIC = 'horse_v2_generic_walk';
 /** 专属惊跳 + 飞奔图（4×3，每格 288，只有左向）：rear_0…3 = 受惊扬蹄（站立受惊 → 前蹄离地 → 人立 → 落蹄前压），gallop_0…7 = 一个完整飞奔循环。右向翻转。载入后自己切帧。 */
@@ -53,7 +54,8 @@ const DUST_SHEETS: Record<string, { originY: number; scale: number; alpha: numbe
 
 
 interface Entry {
-  img: Phaser.GameObjects.Image; shadow?: Phaser.GameObjects.Image; dust?: Phaser.GameObjects.Image; halo?: Phaser.GameObjects.Image;
+  pose?: FallDirection; poseFrame?: number; poseTint?: number;
+  strikeAngle?:number; commander?:boolean; img: Phaser.GameObjects.Image; shadow?: Phaser.GameObjects.Image; dust?: Phaser.GameObjects.Image; halo?: Phaser.GameObjects.Image;
   active: boolean; start: number; x: number; y: number; dir: number; sx: number; sy: number; size: number; elite: boolean; dustOn: boolean; dustWanted: boolean; shadowA: number; heavy: boolean; dist: number; landX: number; landY: number; crop: boolean; shX: number; shY: number;
 }
 /** 兵器 / 头巾 / 盾牌落地尘土：一个小对象池条目。 */
@@ -69,6 +71,7 @@ export function deathFxMode(): DeathFxMode | null {
 export class DeathFx {
   private readonly props: Prop[] = []; private readonly horses: Horse[] = []; private propCursor = 0; private horseCursor = 0;
   private readonly pool: Entry[] = []; private live = 0; private liveDust = 0; private cursor = 0; private skip = 0;
+  private livePoses = 0;
   private readonly lite = !IS_DESKTOP;
   /** 本场累计播放数。 */
   played = 0;
@@ -105,18 +108,33 @@ export class DeathFx {
   /** 本场用的尘土图：专属图在就用专属图，否则兜底。 */
   get dustKey(): string | null { return this.scene.textures.exists('fx_death_dust') ? 'fx_death_dust' : this.scene.textures.exists(DUST) ? DUST : null; }
 
-  private acquire(): Entry {
+  private recycle(now: number, onlyPoses: boolean): Entry {
+    const view = this.scene.cameras.main.worldView;
+    let best: Entry | undefined, bestRank = Infinity;
+    for (const e of this.pool) {
+      if (!e.active || (onlyPoses && !e.pose)) continue;
+      const ground = e.pose ? now-e.start >= INFANTRY_DEATH.landMs : now-e.start >= DEATH_FX.flashMs + (e.heavy ? DEATH_FX.heavyFlightMs : DEATH_FX.fallMs);
+      const rank = (view.contains(e.img.x,e.img.y) ? 2 : 0) + (ground ? 0 : 1);
+      if (!best || rank < bestRank || (rank === bestRank && e.start < best.start)) { best = e; bestRank = rank; }
+    }
+    this.release(best!);
+    return best!;
+  }
+
+  private acquire(now: number, pose?: FallDirection): Entry {
+    if (pose && this.livePoses >= (this.lite ? INFANTRY_DEATH.liteCap : INFANTRY_DEATH.cap)) return this.recycle(now,true);
     for (let n = 0; n < this.pool.length; n++) { const e = this.pool[(this.cursor + n) % this.pool.length]; if (!e.active) { this.cursor = (this.cursor + n + 1) % this.pool.length; return e; } }
     if (this.pool.length < (this.lite ? DEATH_FX.capLite : DEATH_FX.capDesktop)) {
       const e: Entry = { img: this.scene.add.image(0, 0, 'gem_small').setVisible(false).setName('death-fx'),
         active: false, start: 0, x: 0, y: 0, dir: 1, sx: 1, sy: 1, size: 40, elite: false, dustOn: false, dustWanted: false, shadowA: .5, heavy: false, dist: 0, landX: 0, landY: 0, crop: false, shX: 0, shY: 0 };
       this.pool.push(e); this.created++; return e;
     }
-    const old = this.pool[this.cursor]; this.cursor = (this.cursor + 1) % this.pool.length; this.release(old); return old; // 满了：回收最老的
+    return this.recycle(now,false);
   }
 
   private release(e: Entry): void {
     if (e.active) this.live--;
+    if (e.pose) { this.livePoses--; e.pose = undefined; }
     if (e.dustWanted) this.liveDust--; // 尘土名额在播放时预留、释放时归还
     if (e.crop) { e.img.setCrop(); e.crop = false; }
     e.active = false; e.dustOn = false; e.dustWanted = false; e.img.setVisible(false); e.shadow?.setVisible(false); e.dust?.setVisible(false); e.halo?.setVisible(false);
@@ -128,14 +146,17 @@ export class DeathFx {
    */
   play(enemy: Enemy, fromX: number, fromY: number, now: number, opts: DeathOpts = {}): boolean {
     if (enemy.kind === 'boss' || !deathFxOn()) return false;
-    const sp = enemy.sprite, e = this.acquire(), dx = sp.x - fromX;
-    e.active = true; this.live++; this.played++;
+    const sp = enemy.sprite, dx = sp.x - fromX, dy = sp.y - fromY;
+    const angle = opts.strikeAngle ?? Math.atan2(dy,dx);
+    const art = this.mode === 'b' && enemy.kind === 'infantry' ? infantryFallArt(this.scene,sp.texture.key,Math.cos(angle),Math.sin(angle)) : undefined;
+    const e = this.acquire(now,art?.direction);
+    e.active = true; e.strikeAngle=opts.strikeAngle; e.commander=opts.commander; this.live++; this.played++;
     e.heavy = !!opts.heavy && !this.lite && this.mode === 'b'; e.dist = DEATH_FX.heavyMin + ((enemy.spawnId * 37) % (DEATH_FX.heavyMax - DEATH_FX.heavyMin + 1)); e.crop = false;
     e.start = now; e.x = sp.x; e.y = sp.y; e.dir = dx === 0 ? (sp.flipX ? -1 : 1) : Math.sign(dx);
     e.sx = sp.scaleX; e.sy = sp.scaleY; e.size = Math.max(28, Math.abs(sp.displayWidth)); e.elite = enemy.kind === 'elite'; e.dustOn = false; e.dustWanted = this.mode === 'b' && this.wantDust(); if (e.dustWanted) this.liveDust++;
     e.img.setTexture(sp.texture.key, sp.frame.name).setOrigin(sp.originX, sp.originY).setScale(e.sx, e.sy).setFlipX(sp.flipX).setPosition(e.x, e.y).setRotation(0)
-      .setAlpha(1).setDepth(sp.depth).setVisible(true);
-    if (takeFlashSlot(now)) e.img.setTintFill(0xffffff); else e.img.clearTint(); // 全场闪白名额（Enemy.HIT_FLASH）：一下打死一大片时不整群变白
+      .setAlpha(1).setDepth(sp.depth).setActive(false).setVisible(true);
+    if (takeFlashSlot(now)) e.img.setTint(0xffb89d); else if (art) e.img.setTint(enemy.baseTint); else e.img.clearTint(); // 全场闪白名额（Enemy.HIT_FLASH）：一下打死一大片时不整群变白
     // 脚下阴影：和身体一起淡出（敌人自己的阴影在 deactivate 时已隐藏，这里用同一张手绘阴影图接着画）
     const sh = enemy.shadow;
     e.shadow ??= this.scene.add.image(0, 0, 'shadow').setName('death-fx-shadow');
@@ -144,6 +165,16 @@ export class DeathFx {
       .setAlpha(e.shadowA).setDepth(sh.depth).setVisible(true);
     e.dust?.setVisible(false); e.halo?.setVisible(false);
     e.shX = sh.x; e.shY = sh.y;
+    if (art) {
+      const P = INFANTRY_DEATH;
+      this.livePoses++; e.pose = art.direction; e.poseFrame = 0; e.poseTint = enemy.baseTint;
+      e.strikeAngle = angle;
+      e.landX = e.x + Math.cos(angle) * (e.heavy ? e.dist : 0);
+      e.landY = e.y + enemy.radius * .72 + Math.sin(angle) * (e.heavy ? e.dist : 0);
+      e.img.setTexture(art.texture,art.direction+'_0').setOrigin(.5,P.ground/P.cell).setFlipX(false)
+        .setScale(enemy.baseScaleY).setPosition(e.x,e.y+enemy.radius*.72);
+      e.shadow.setPosition(e.x,e.img.y);
+    }
     // 骑兵：人坠马——只留上半身（骑手）倒下，马交给下面的「受惊跑开」
     e.img.setCrop();
     if (opts.horse && this.hasHorse && this.mode === 'b') { const fr = sp.frame; e.img.setCrop(0, 0, fr.width, Math.round(fr.height * .7)); e.crop = true; this.spawnHorse(sp, e.dir, now); }
@@ -270,6 +301,10 @@ export class DeathFx {
     for (const e of this.pool) {
       if (!e.active) continue;
       const t = now - e.start;
+      if (e.pose) {
+        this.updateInfantryPose(e,t,dk);
+        continue;
+      }
       if (this.mode === 'c') {
         // 闪白 → 压成薄片、淡出
         if (t >= D.flashMs) e.img.clearTint();
@@ -283,28 +318,71 @@ export class DeathFx {
       // A / B：闪白 60ms → 后退 + 向受击反方向倾倒 70° → 0.3 秒淡出并略微下沉；阴影同步淡出
       if (t >= D.flashMs) e.img.clearTint();
       let f = Phaser.Math.Clamp((t - D.flashMs) / D.fallMs, 0, 1), ease = 1 - (1 - f) * (1 - f);
-      let fade = Phaser.Math.Clamp((t - D.flashMs) / D.fadeMs, 0, 1), landT = D.flashMs;   // landT = 尘土开始的时刻
+      const hold=e.commander?320:e.strikeAngle!==undefined?140:0;
+      const fadeStart=D.flashMs+(hold?D.fallMs+hold:0);
+      const dirX=e.strikeAngle===undefined?e.dir:Math.cos(e.strikeAngle);
+      const dirY=e.strikeAngle===undefined?0:Math.sin(e.strikeAngle);
+      let fade = Phaser.Math.Clamp((t - fadeStart) / D.fadeMs, 0, 1), landT = D.flashMs;   // landT = 尘土开始的时刻
       if (e.heavy) {
         // 重击击飞：飞 heavyFlightMs（抛物线，位移 40–70px，带翻转），落地停 80ms，再淡出；尘土在落地处
         const u = Phaser.Math.Clamp((t - D.flashMs) / D.heavyFlightMs, 0, 1), ue = 1 - (1 - u) * (1 - u);
-        landT = D.flashMs + D.heavyFlightMs; fade = Phaser.Math.Clamp((t - landT - 80) / D.fadeMs, 0, 1);   // 落地停 80ms 再淡出（先算 fade，下沉量才对）
-        const x = e.x + e.dir * (D.backStep + e.dist * ue), y = e.y - 4 * D.heavyArc * u * (1 - u) + D.sink * fade;
-        e.landX = x; e.landY = e.y;
+        landT = D.flashMs + D.heavyFlightMs; fade = Phaser.Math.Clamp((t - landT - Math.max(80,hold)) / D.fadeMs, 0, 1);   // 落地停 80ms 再淡出（先算 fade，下沉量才对）
+        const x = e.x + dirX * (D.backStep + e.dist * ue), y = e.y + dirY*(D.backStep+e.dist*ue) - 4 * D.heavyArc * u * (1 - u) + D.sink * fade;
+        e.landX = x; e.landY = e.y+dirY*(D.backStep+e.dist*ue);
         e.img.setRotation(e.dir * (D.tiltRad + .6) * ue).setPosition(x, y).setAlpha(1 - fade);
-        e.shadow?.setPosition(e.shX + (x - e.x), e.shY).setAlpha(e.shadowA * (1 - fade));
+        e.shadow?.setPosition(e.shX + (x - e.x), e.shY+e.landY-e.y).setAlpha(e.shadowA * (1 - fade));
       } else {
-        e.img.setRotation(e.dir * D.tiltRad * ease).setPosition(e.x + e.dir * D.backStep * ease, e.y + D.sink * fade).setAlpha(1 - fade);
+        e.img.setRotation(e.dir * D.tiltRad * ease).setPosition(e.x + dirX * D.backStep * ease, e.y + dirY * D.backStep * ease + D.sink * fade).setAlpha(1 - fade);
         e.shadow?.setAlpha(e.shadowA * (1 - fade));
       }
       if (this.mode === 'b' && dk) {
         if (!e.dustOn && e.dustWanted && t >= landT) {
           e.dustOn = true; const s = e.size * (this.lite ? D.dustScaleLite : D.dustScale) * sheet.scale; e.dust ??= this.scene.add.image(0, 0, dk, 0).setName('death-fx-dust');
-          e.dust.setDisplaySize(s, s).setPosition(e.heavy ? e.landX : e.x + e.dir * D.backStep * .6, e.heavy ? e.landY + 2 : e.y + 2).setOrigin(.5, sheet.originY).setAlpha(sheet.alpha).setDepth(e.img.depth + .1).setVisible(true);
+          e.dust.setDisplaySize(s, s).setPosition(e.heavy ? e.landX : e.x + dirX * D.backStep * .6, e.heavy ? e.landY + 2 : e.y + dirY * D.backStep * .6 + 2).setOrigin(.5, sheet.originY).setAlpha(sheet.alpha).setDepth(e.img.depth + .1).setVisible(true);
         }
         if (e.dustOn && e.dust) { const d = Phaser.Math.Clamp((t - landT) / D.dustMs, 0, 1); e.dust.setFrame(Math.min(frames - 1, Math.floor(d * frames))).setAlpha(sheet.alpha * (1 - d * d)); }
       }
-      const dustEnd = e.dustOn ? landT + D.dustMs : 0, bodyEnd = e.heavy ? landT + 80 + D.fadeMs : D.flashMs + D.fadeMs;
+      const dustEnd = e.dustOn ? landT + D.dustMs : 0, bodyEnd = e.heavy ? landT + Math.max(80,hold) + D.fadeMs : fadeStart + D.fadeMs;
       if (t >= bodyEnd && t >= dustEnd) this.release(e);
     }
+  }
+
+  private updateInfantryPose(e: Entry, t: number, dustKey: string | null): void {
+    const P = INFANTRY_DEATH, grounded = t >= P.landMs;
+    if (t >= P.landMs + P.holdMs + P.fadeMs) { this.release(e); return; }
+    const frame = grounded ? 3 : t >= P.turnMs ? 2 : t >= P.buckleMs ? 1 : 0;
+    if (frame !== e.poseFrame) {
+      e.img.setFrame(e.pose+'_'+frame); e.poseFrame = frame;
+    }
+    if (t >= DEATH_FX.flashMs && e.img.tintTopLeft !== e.poseTint) e.img.setTint(e.poseTint);
+    const alpha = 1 - Phaser.Math.Clamp((t-P.landMs-P.holdMs)/P.fadeMs,0,1);
+    const u = Phaser.Math.Clamp(t/P.landMs,0,1);
+    // The authored art already shifts its weight. Only a heavy strike moves the ground anchor.
+    const x = e.landX - (e.heavy ? Math.cos(e.strikeAngle!) * e.dist * (1-u) : 0);
+    const y = e.landY - (e.heavy ? Math.sin(e.strikeAngle!) * e.dist * (1-u) : 0);
+    const hop = e.heavy ? 4*DEATH_FX.heavyArc*u*(1-u) : 0;
+    e.img.setPosition(x,y-hop).setAlpha(alpha);
+    e.shadow?.setPosition(x,y).setAlpha(e.shadowA * (1-.72*u) * alpha);
+    if (grounded) {
+      // Keep overlapping fallen bodies in foot-Y order, below every live actor.
+      const depth = DEPTH.enemy + Math.atan(e.landY / 256) / Math.PI * .1;
+      if (e.img.depth !== depth) { e.img.setDepth(depth); e.shadow?.setDepth(depth-.01); }
+    }
+    if (!grounded || !dustKey || !e.dustWanted) return;
+    const d = (t-P.landMs)/DEATH_FX.dustMs;
+    if (d >= 1) {
+      e.dust?.setVisible(false); e.dustWanted = false; this.liveDust--;
+      return;
+    }
+    const sheet = DUST_SHEETS[dustKey];
+    if (!e.dustOn) {
+      e.dustOn = true;
+      const size = e.size * (this.lite ? .42 : .53) * sheet.scale;
+      e.dust ??= this.scene.add.image(0,0,dustKey,0).setName('death-fx-dust');
+      e.dust.setTexture(dustKey,0).setDisplaySize(size,size).setPosition(e.landX,e.landY)
+        .setOrigin(.5,sheet.originY).setDepth(e.img.depth+.01).setVisible(true);
+    }
+    const frames = SKILL_FX[dustKey]?.frames ?? 6;
+    e.dust!.setFrame(Math.min(frames-1,Math.floor(d*frames))).setAlpha(sheet.alpha*.65*(1-d*d));
   }
 }

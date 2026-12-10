@@ -1,3 +1,5 @@
+import { battleFlash } from './ArtEffects';
+import {fieldPaintFor} from '../ui/FieldPaint';
 import Phaser from 'phaser';
 import type { Enemy } from '../entities/Enemy';
 import { DEPTH, GAME_HEIGHT, GAME_WIDTH, RENDER_SCALE } from '../config';
@@ -48,7 +50,7 @@ export class BossKit {
   private savedTex: { key: string; frame: string | number; ox: number; oy: number; flip: boolean; sx: number; sy: number } | null = null;
   private recoverUntil = 0; private recoverFrom = 0;
   private sparks: Phaser.GameObjects.Graphics;
-  private overlay?: Phaser.GameObjects.Rectangle;
+  private overlay?: Phaser.GameObjects.Image;
   private shiftUntil = 0; private shifting = false;
   constructor(private h: KitHost) {
     const s = h.scene;
@@ -81,13 +83,13 @@ export class BossKit {
     const { scene, boss } = this.h;
     this.shifting = true; this.shiftUntil = now + BOSS_KIT.shiftMs; boss.invulnerable = true;
     scene.cameras.main.shake(BOSS_KIT.shiftShakeMs, BOSS_KIT.shiftShake);
-    scene.cameras.main.flash(260, (tint >> 16) & 255, (tint >> 8) & 255, tint & 255, false);
+    battleFlash(scene, 260, tint === 0x300808 ? 0xff7a5a : 0xffd77a);
     this.h.banner(line, caption); this.h.sfx?.('gong');
     // 手绘气浪（图到后）：以首领为中心向外冲，按首领换色
     playBossFx(scene, 'kit_shift', boss.x, boss.y - 20, 460, DEPTH.fx + 1, 0, 5, 700, tint === 0x300808 ? 0xff7a5a : tint === 0x3a2a05 ? 0xffd77a : 0xffe2b0);
     this.overlay?.destroy();
-    this.overlay = scene.add.rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2, GAME_WIDTH * 1.2, GAME_HEIGHT * 1.2, tint, 0).setScrollFactor(0).setDepth(DEPTH.fx + 6).setName('boss-phase-filter');
-    scene.tweens.add({ targets: this.overlay, fillAlpha: alpha, duration: 900 });
+    this.overlay = scene.add.image(GAME_WIDTH / 2, GAME_HEIGHT / 2, 'ink_paper').setDisplaySize(GAME_WIDTH * 1.2, GAME_HEIGHT * 1.2).setTint(tint).setAlpha(0).setScrollFactor(0).setDepth(DEPTH.fx + 6).setName('boss-phase-filter');
+    scene.tweens.add({ targets: this.overlay, alpha, duration: 900 });
   }
 
   /** 每帧（战斗时钟）调用：转场计时、收招火星。 */
@@ -105,7 +107,7 @@ export class BossKit {
       for (let i = 0; i < 6; i++) {
         const k = (t * 1.6 + i / 6) % 1, a = i * 1.047 + t;
         const x = b.x + Math.cos(a) * (b.radius + 6), y = b.y - k * 46;
-        g.fillStyle(i % 2 ? 0xf2c27a : 0xffe2a0, (1 - k) * .9).fillRect(Math.round(x) - 2, Math.round(y) - 2, 4, 4);
+        fieldPaintFor(g).stamp('impact',x,y,7,6,a,(1-k)*.9);
       }
       this.pose('stagger', .5, 1);
     }

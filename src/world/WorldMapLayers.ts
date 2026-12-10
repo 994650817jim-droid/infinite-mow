@@ -1,3 +1,4 @@
+import { FIELD_PAINT } from '../ui/FieldPaint';
 import Phaser from 'phaser';
 import {RENDER_SCALE} from '../config';
 import {CITIES, FACTIONS, HOME, MAP_H, MAP_W, cityOwner, type CityDef, type FactionId, type EraId} from './WorldCities';
@@ -94,9 +95,10 @@ export {RENDER_SCALE};
 /** W4 告急：红色脉动外环 + “告急”小旗（在城名上方）。 */
 export function markAlert(scene: Phaser.Scene, m: CityMarker): Phaser.GameObjects.Container {
   const root = scene.add.container(0, 0).setName('alert-' + m.city.id);
-  const pulse = scene.add.circle(0, 0, m.outer + 6, 0, 0).setStrokeStyle(3, 0xe0442c, .95);
+  const size = 2 * (m.outer + 6);
+  const pulse = scene.add.image(0, 0, FIELD_PAINT, 'ring').setDisplaySize(size, size).setTint(0xf28d73);
   const tag = worldText(scene, 0, -m.top - 9, '告急', 11, '#fff2e0').setOrigin(.5).setBackgroundColor('#b0261ae6').setPadding(4, 1);
   root.add([pulse, tag]); m.root.add(root);
-  scene.tweens.add({targets: pulse, scale: 1.25, alpha: .25, duration: 700, yoyo: true, repeat: -1});
+  scene.tweens.add({targets: pulse, displayWidth: size * 1.25, displayHeight: size * 1.25, alpha: .25, duration: 700, yoyo: true, repeat: -1});
   return root;
 }

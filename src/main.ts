@@ -31,6 +31,8 @@ import { MenuScene } from './scenes/MenuScene';
 import { OpeningScene } from './scenes/OpeningScene';
 import { installGamepad } from './ui/PadNavigator';
 import { installCjkWrap } from './ui/CjkWrap';
+import { installEnglishDisplay } from './i18n/display';
+import { isEnglish, translate } from './i18n/language';
 import { installAchievements } from './systems/Achievements';
 import { installLowResTextures } from './systems/LowResTextures';
 import { attachLeanBoot, installLeanBoot } from './systems/LeanBoot';
@@ -40,6 +42,7 @@ initLayout();
 installLowResTextures();
 installLeanBoot();
 installCjkWrap();
+installEnglishDisplay();
 
 // 高清渲染：画布放大 RENDER_SCALE 倍，每个相机以左上角为原点同倍缩放，
 // 所有场景继续使用 540×960 / 960×540 的设计坐标；文字内部画布同倍率绘制以免发糊。
@@ -121,6 +124,8 @@ void startGame();
 
 /** DEV 版右上角：手机 / 电脑布局一键切换（写入布局偏好并刷新，保留 dev=1）。正式构建不包含。 */
 function mountDevLayoutToggle(): void {
+  const badge=document.getElementById('dev-test-save');
+  if(badge && isEnglish())badge.textContent=translate(badge.textContent??'');
   document.getElementById('dev-layout-toggle')?.remove();
   const box = document.createElement('div');
   box.id = 'dev-layout-toggle';
@@ -128,7 +133,8 @@ function mountDevLayoutToggle(): void {
   for (const [mode, label] of [['mobile', '手机布局'], ['desktop', '电脑布局']] as const) {
     const on = (mode === 'desktop') === IS_DESKTOP;
     const b = document.createElement('button');
-    b.textContent = label; b.title = on ? '当前布局' : '切换到' + label;
+    b.textContent = translate(label);
+    b.title = isEnglish() ? (on ? 'Current layout' : 'Use '+b.textContent+' layout') : on ? '当前布局' : '切换到' + label;
     b.style.cssText = 'border:0;padding:3px 7px;cursor:' + (on ? 'default' : 'pointer') + ';background:' + (on ? '#7a5a2a' : 'transparent') + ';color:' + (on ? '#fff3d0' : '#d8c7a6') + ';font:inherit';
     b.onclick = (e) => { e.stopPropagation(); if (!on) switchLayout(mode); };
     box.appendChild(b);

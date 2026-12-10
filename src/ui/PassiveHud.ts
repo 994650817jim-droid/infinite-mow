@@ -4,6 +4,7 @@ import { ZHOUYU } from '../data/zhouyu';
 import { TAISHICI } from '../data/taishici';
 import { MENGDE } from '../data/mengde';
 import Phaser from 'phaser';
+import { isEnglish, translate } from '../i18n/language';
 import { DEPTH, FONT, IS_DESKTOP } from '../config';
 import { CHARACTER_PASSIVES, PASSIVE_RULES as R } from '../data/passives';
 import type { CharacterPassives } from '../systems/CharacterPassives';
@@ -119,11 +120,16 @@ export class PassiveHud {
     const tint = s.ready ? 0xf5d780 : colors[s.character];
     const g = this.graphics.clear();
     g.fillStyle(tint, 1).fillRect(0, 10, 3, 22);
-    this.emblem.setText({ zhurong: '焰', menghuo: '蛮', sunquan: '衡', dianwei: '恶', ganning: '帆', mengde: '雄', taishici: '义', zhouyu: '风', zhangliao: '啼', lvbu: '戟', zhaoyun: '龙', guanyu: '势', huangzhong: '弓', zhuge: '策', zhangfei: '怒', huangyueying: '巧', pangtong: '凤', liubei: '仁', weiyan: '战', machao: '骑', sunshangxiang: '姬', diaochan: '月' }[s.character]);
+    const glyph = { zhurong: '焰', menghuo: '蛮', sunquan: '衡', dianwei: '恶', ganning: '帆', mengde: '雄', taishici: '义', zhouyu: '风', zhangliao: '啼', lvbu: '戟', zhaoyun: '龙', guanyu: '势', huangzhong: '弓', zhuge: '策', zhangfei: '怒', huangyueying: '巧', pangtong: '凤', liubei: '仁', weiyan: '战', machao: '骑', sunshangxiang: '姬', diaochan: '月' }[s.character];
+    this.emblem.setText(isEnglish() ? translate(glyph).charAt(0).toUpperCase() : glyph);
     this.emblem.setColor(`#${tint.toString(16).padStart(6, '0')}`);
     this.title.setText(CHARACTER_PASSIVES[s.character].name);
     this.counter.setText(s.ready ? (s.character === 'huangzhong' ? '神射中' : '已就绪') : s.maxStacks ? `${s.stacks} / ${s.maxStacks}` : `${(s.calmProgress * 5).toFixed(1)}秒`);
     this.counter.setColor(s.ready ? '#f5d780' : '#c4b59e');
+    if (isEnglish()) {
+      const room = this.counter.x - this.counter.width - this.title.x - 8;
+      this.title.setScale(Math.min(1, Math.max(1, room) / this.title.width));
+    }
     if (s.character === 'huangzhong') {
       g.fillStyle(0x423b2c).fillRoundedRect(47, 35, 201, 6, 2);
       if (s.calmProgress > 0) g.fillStyle(tint).fillRoundedRect(47, 35, 201 * s.calmProgress, 6, 2);

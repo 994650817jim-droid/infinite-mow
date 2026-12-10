@@ -68,7 +68,7 @@ export function patchCampaignDefeat(hero: CharacterId, o: { hpFrac: number; foll
 /** 行营军需商人买了战法：把存档点里的战法与随军粮一并改掉（同 patchCampaignHp，存档点在买之前）。 */
 /** 行营军需商人买了战法 / 心法：把存档点的整份构筑快照（含商人记账）与随军粮写回（存档点在买之前）。 */
 export function patchCampaignBuild(hero: CharacterId, build: BuildSnapshot, food: number): void {
-  try { const v = JSON.parse(localStorage.getItem(CAMPAIGN_KEY) ?? 'null'); const s = v?.heroes?.[hero]; if (!s?.player || !s.army) return; s.player.build = { ...(s.player.build ?? {}), ...build }; s.army.food = food; localStorage.setItem(CAMPAIGN_KEY, JSON.stringify(v)); } catch { /* 存储不可用 */ }
+  try { const v = JSON.parse(localStorage.getItem(CAMPAIGN_KEY) ?? 'null'); const s = v?.heroes?.[hero]; if (!s?.player || !s.army) return; s.player.build = { ...(s.player.build ?? {}), ...build }; if (!build.variant) delete s.player.build.variant; if (!build.secondVariant) delete s.player.build.secondVariant; s.army.food = food; localStorage.setItem(CAMPAIGN_KEY, JSON.stringify(v)); } catch { /* 存储不可用 */ }
 }
 /**
  * 只读继承征程构筑的出征（攻城 / 守城 / 军情 / 支线攻城关）前的整军（GameScene.saveMusterDelta）：只把整军里的增减写回存档点——
@@ -100,7 +100,7 @@ export function campaignTacticBook(hero: CharacterId): { canLearn(id: TacticId):
 }
 /** 营寨旅商卖的「流派心法」：写进征程构筑（下次出征生效）；没有征程构筑或已研读过返回 false。 */
 export function learnCampaignManual(hero: CharacterId, school: SchoolId): boolean {
-  const book = campaignTacticBook(hero); if (!book || book.manualsRead().includes(school)) return false;
+  const book = campaignTacticBook(hero); if (!book || !book.canManual(school)) return false;
   try { const v = JSON.parse(localStorage.getItem(CAMPAIGN_KEY) ?? 'null'); const s = v?.heroes?.[hero]; if (!s?.player) return false; s.player.build = { ...(s.player.build ?? { tactics: {} }), manuals: [...book.manualsRead(), school], boughtManuals: [...new Set([...(s.player.build?.boughtManuals ?? []), school])] }; localStorage.setItem(CAMPAIGN_KEY, JSON.stringify(v)); return true; } catch { return false; }
 }
 /** 把一卷战法学进征程构筑：等级须与卷轴标的一致（买前没在别处升过），成功返回 true。 */

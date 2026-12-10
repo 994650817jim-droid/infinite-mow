@@ -9,7 +9,7 @@ import type { WaveDef } from './waves';
  * 数值是初值，交平衡会话校（§平衡会话意见）。
  */
 export type PhaseKind = 'vanguard' | 'elite' | 'event' | 'lieutenant' | 'surge' | 'boss';
-export interface StagePhase { kind: PhaseKind; start: number; name: string }
+export interface StagePhase { kind: PhaseKind; start: number; name: string; caption?: string }
 export interface PhasePlan { chapter: number; stage: number; phases: StagePhase[]; waves: WaveDef[]; bossAt: number; lieutenant?: string; event?: string;
   /** 自定段落表的关（withPhases）：原五段表的段数——首领 / 副将血量倍率仍按它算（不因段数少了就降成 ×1）。 */ tuneLen?: number;
   /** 按进度推进的关（7-3 进州府）：段落不按时间切换。 */ progress?: boolean }

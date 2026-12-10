@@ -91,6 +91,8 @@ export function menghuoBehavior(host: WeaponHost, weapon: WeaponState, dt: numbe
 
   weapon.cooldownLeft -= dt;
   if (weapon.cooldownLeft > 0) return;
+
+  host=host.beginAttack?.()??host;
   const reach = menghuoReach(weapon.level, g.masteries.manli ?? 0) * pl.passive.rangeMultiplier('nanman_dao');
   const target = meleeTarget(host, reach);
   if (!target) return;

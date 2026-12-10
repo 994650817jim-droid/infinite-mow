@@ -1,3 +1,4 @@
+import {fieldPaintFor} from '../ui/FieldPaint';
 import { fixedBossDamage } from '../data/survivorBossBalance';
 import Phaser from 'phaser';
 import type { Enemy } from '../entities/Enemy';
@@ -156,11 +157,7 @@ export class YuanshuBoss extends ArcBossV2<Move> {
       if (!f.e.active || f.e.spawnId !== f.life) { f.label.destroy(); this.flags.splice(this.flags.indexOf(f), 1); this.h.sfx('hitHeavy'); continue; }
       f.e.sprite.setAlpha(0);
       if (now >= f.nextSpawn) { f.nextSpawn = now + YS.flags.spawnEveryMs; for (let i = 0; i < YS.flags.spawnEach; i++) { this.h.spawn(i ? 'archer' : 'infantry', f.x + (i ? 26 : -26), f.y + 22); this.metrics.flagSummons++; } }
-      // 像素旗：深色旗杆 + 黄底红边旗面，随风抖动
-      const x = Math.round(f.x), y = Math.round(f.y), w = Math.sin(now / 140 + f.x) * 3;
-      g.fillStyle(0x1a1310, 1).fillRect(x - 3, y - 72, 6, 74); g.fillStyle(0x6d4c33, 1).fillRect(x - 2, y - 70, 4, 70);
-      g.fillStyle(0x1a1310, 1).fillRect(x + 1, y - 70, 34, 28); g.fillStyle(0xc0392b, 1).fillRect(x + 2, y - 68 + w * .3, 32, 24); g.fillStyle(0xf2c27a, 1).fillRect(x + 5, y - 65 + w * .3, 26 + Math.round(w), 18);
-      g.fillStyle(0x1a1310, .35).fillEllipse(x, y + 2, 26, 8);
+      fieldPaintFor(g).stamp('standard',f.x+9,f.y-34,46,70,.025*Math.sin(now/160+f.x));
     }
     for (const c of [...this.coins]) {
       const prog = (now - c.at) / Math.max(1, c.due - c.at);
@@ -179,15 +176,19 @@ export class YuanshuBoss extends ArcBossV2<Move> {
       if (c.img) { c.img.setFrame(prog < .6 ? Math.floor(now / 220) % 2 : 2 - Math.floor(now / 90) % 2); continue; }
       groundCracks(this.gfx, c.x, c.y, YS.coins.radius, prog, 0, Math.PI * 2, 0, false, 'slam');
       // 占位（图到前）：方孔钱，越接近爆炸闪得越快
-      const blink = Math.floor(now / (220 - 170 * prog)) % 2, x = Math.round(c.x), y = Math.round(c.y);
-      g.fillStyle(0x1a1310, 1).fillRect(x - 7, y - 7, 14, 14); g.fillStyle(blink ? 0xffe7a8 : 0xf2c27a, 1).fillRect(x - 6, y - 6, 12, 12); g.fillStyle(0x1a1310, 1).fillRect(x - 2, y - 2, 4, 4);
+      fieldPaintFor(g).stamp('star',c.x,c.y,16,16,0,.68+prog*.3);
     }
-    if (this.guarded) { const b = this.h.boss; g.lineStyle(2, 0xf2c27a, .5); for (const gd of this.aliveGuards()) if (Math.hypot(gd.e.x - b.x, gd.e.y - b.y) <= YS.guards.shieldRange) g.lineBetween(b.x, b.y - 20, gd.e.x, gd.e.y - 14); }
+    if(this.guarded){
+      const b=this.h.boss;
+      for(const gd of this.aliveGuards())if(Math.hypot(gd.e.x-b.x,gd.e.y-b.y)<=YS.guards.shieldRange)
+        fieldPaintFor(g).stamp('shield',gd.e.x,gd.e.y-16,16,17,0,.78);
+      fieldPaintFor(g).stamp('shield',b.x,b.y-22,23,25,0,.82);
+    }
   }
   /** 起手：玉玺金光（头顶一方像素印）。 */
   private seal(now: number, p: number): void {
     const b = this.h.boss, x = Math.round(b.x), y = Math.round(b.y - 104 - 8 * p);
-    this.gfx.fillStyle(0x1a1310, 1).fillRect(x - 10, y - 10, 20, 20); this.gfx.fillStyle(0xf2c27a, .7 + .3 * Math.sin(now / 60)).fillRect(x - 8, y - 8, 16, 16); this.gfx.fillStyle(0xc0392b, 1).fillRect(x - 4, y - 4, 8, 8);
+    fieldPaintFor(this.gfx).stamp('star',x,y,23,23,0,.82+.18*Math.sin(now/60));
   }
   protected onDefeat(): void {
     for (const f of this.flags) { f.label.destroy(); if (f.e.active && f.e.spawnId === f.life) { f.e.hp = 0; f.e.deactivate(); } }

@@ -15,7 +15,7 @@ export interface GuanduStageInfo {
 }
 export const GUANDU_STAGES: readonly GuanduStageInfo[] = [
   { stage: 1, name: '白马解围', boss: '颜良', id: 'yanliang', atlas: 'guandu_yanliang', story: '袁军围白马，颜良当先。冲开围城之军，斩将解围。', tag: '解围破阵', feature: '突进斩将与回旋大刀' },
-  { stage: 2, name: '延津诱敌', boss: '文丑', id: 'wenchou', atlas: 'guandu_wenchou', story: '辎重散于道，文丑来劫。先焚辎重，再斩文丑。', tag: '诱敌追击', feature: '回马枪、骑射与劫粮' },
+  { stage: 2, name: '延津诱敌', boss: '文丑', id: 'wenchou', atlas: 'guandu_wenchou', story: '辎重散于道，河北轻骑离营争粮。截其前锋，或乘虚破营。', tag: '诱敌追击', feature: '回马枪、骑射与劫粮' },
   { stage: 3, name: '乌巢焚粮', boss: '淳于琼', id: 'chunyuqiong', atlas: 'guandu_chunyuqiong', story: '夜袭乌巢，火烧袁军屯粮。粮仓每焚一座，袁军军心动摇。', tag: '焚粮决胜', feature: '守粮阵、弓阵与投石' },
 ];
 /** 第四章首领图集文件（512×1024，32 帧 128×128；tools/prepare-guandu-art.mjs 生成）。 */

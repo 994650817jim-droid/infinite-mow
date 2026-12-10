@@ -28,9 +28,18 @@ export function xiaquyangAltarCamp(scene: Phaser.Scene, p: Pt, boxes: Box[]): vo
   // 法坛：碰撞按石台底座（几块框叠成圆台轮廓，原来只有台前一条 240×60，台后半圆能走上去站到石碑边）；深度按台心排序线，台后的人被石碑挡住
   if (scene.textures.exists('zhang_bao_altar')) propFootprint(img(scene, x, y + 40, 'zhang_bao_altar', 0 as unknown as string, 340, 276, 'xiaquyang-altar'), 'zhang_bao_altar', boxes);
   if (!scene.textures.exists('yellow_props')) return;
-  // 木栅：法坛前一排，中间留 240 宽营门
+  // 外墙两翼保留原路。门垛从横栅转向营外，两排木桩夹出可通行的门道。
   for (const side of [-1, 1]) for (let k = 0; k < 4; k++) { const sx = x + side * (200 + k * 118); img(scene, sx, y + 150, 'yellow_props', 12, 128, 128, 'xiaquyang-fence'); }
   for (const side of [-1, 1]) boxes.push({ left: side < 0 ? x - 200 - 3 * 118 - 64 : x + 200 - 64, right: side < 0 ? x - 200 + 64 : x + 200 + 3 * 118 + 64, top: y + 120, bottom: y + 150 });
+  const props=scene.textures.get('yellow_props'), frame=props.get(12), stake='xiaquyang-gate-stake';
+  if(!props.has(stake))props.add(stake,frame.sourceIndex,frame.cutX+8,frame.cutY+61,16,61);
+  for(const side of [-1,1]){
+    const endX=x+side*60,capX=x+side*99;
+    img(scene,capX,y+150,'yellow_props',12,96,128,'xiaquyang-gate-cap');
+    boxes.push({left:capX-47,right:capX+47,top:y+120,bottom:y+148});
+    for(let i=0;i<9;i++)img(scene,endX,y+139+i*8,'yellow_props',stake,16,61,'xiaquyang-gate-post');
+    boxes.push({left:endX-8,right:endX+8,top:y+133,bottom:y+203});
+  }
   // 营帐（实心：从营门 / 木栅两头都走得进营里，原来能穿帐而过）、黄旗（细杆布景，不挡）
   for (const [dx, dy, f, s] of [[-430, -60, 0, 170], [430, -50, 1, 170], [-250, -120, 2, 150], [260, -130, 3, 150], [-120, 60, 4, 110], [130, 60, 5, 110], [-560, 80, 6, 110], [560, 90, 7, 110]] as const) {
     const im = img(scene, x + dx, y + dy, 'yellow_props', f, s, s, 'xiaquyang-camp'); if (f <= 3) propFootprint(im, 'yellow_tent', boxes);

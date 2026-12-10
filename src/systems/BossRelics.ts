@@ -4,6 +4,7 @@ import { V2_TROOP_SCALE, v2Filter } from './ArtStyle';
 import type { Enemy } from '../entities/Enemy';
 import type { Player } from '../entities/Player';
 import type { SpecialId } from '../data/items';
+import { FIELD_PAINT } from '../ui/FieldPaint';
 
 /**
  * 首领遗珍的战斗机制（2026-11-16，boss-drops-proposal.md 首批 10 件，用户批准）。
@@ -57,13 +58,12 @@ export class BossRelics {
   private readonly struck = new WeakSet<Enemy>();
   private readonly lishi: LiShi[] = [];
   private readonly lishiPool: LiShiView[] = [];
-  private readonly fx: Phaser.GameObjects.Graphics;
+  private readonly flashes = new Set<Phaser.GameObjects.Image>();
   private jitter = 0; private jitterAt = 0;
   /** 统计（测试用）。 */
   readonly metrics = { bolts: 0, lishi: 0, jiying: 0, bainiao: 0, firstStrikes: 0, xiangguo: 0, lishiViews: 0 };
 
   constructor(private readonly h: RelicHost, specials: readonly SpecialId[], now: number) {
-    this.fx = h.scene.add.graphics().setDepth(actorDepth(1e6));
     this.setSpecials(specials, now);
   }
   setSpecials(specials: readonly SpecialId[], now: number): void {
@@ -147,7 +147,10 @@ export class BossRelics {
       l.walk += step / 9;
       const col = lunging ? Math.min(3, Math.floor((now - l.lunge!.at) / LISHI_LUNGE_MS * 4)) : step > .3 ? Math.floor(l.walk) % 4 : 0;
       if (special) this.placeLishi(l.v, l.bx + ox * .4, l.by + oy * .4, l.dir, col, lunging);
-      else { const b = l.v.body; if (b.texture.key !== '__WHITE') b.setFrame(`${l.dir}_${lunging ? 1 : col}`); b.setPosition(l.bx + ox, l.by + oy).setDepth(actorDepth(l.by)); }
+      else {
+        l.v.body.setFrame(`${l.dir}_${lunging ? 1 : col}`)
+          .setPosition(l.bx + ox, l.by + oy).setDepth(actorDepth(l.by));
+      }
       l.v.fx.setPosition(l.bx, l.by);
       if (now >= l.nextHit && now < l.until) {
         const e = live.find(x => Math.hypot(x.x - l.bx, x.y - l.by) <= RELIC.fushuiRange);
@@ -160,12 +163,15 @@ export class BossRelics {
     }
   }
 
-  private flash(draw: (g: Phaser.GameObjects.Graphics) => void, ms = 220): void {
-    const g = this.h.scene.add.graphics().setDepth(actorDepth(1e6)); draw(g);
-    this.h.scene.tweens.add({ targets: g, alpha: 0, duration: ms, onComplete: () => g.destroy() });
+  private flash(frame: 'lightning' | 'impact' | 'halberd' | 'spear', x: number, y: number, w: number, h: number, angle = 0): void {
+    const scene = this.h.scene, image = scene.add.image(x, y, FIELD_PAINT, frame).setDisplaySize(w, h)
+      .setRotation(angle).setDepth(actorDepth(1e6)).setName('relic-flash');
+    this.flashes.add(image);
+    scene.tweens.add({ targets: image, alpha: 0, duration: 220, onComplete: () => { this.flashes.delete(image); image.destroy(); } });
   }
   private bolt(x: number, y: number): void {
-    this.flash(g => { g.lineStyle(4, 0xfff2a8, 1); g.beginPath(); g.moveTo(x, y - 240); let cy = y - 240; while (cy < y) { cy += 30; g.lineTo(x + (Math.random() - .5) * 26, Math.min(y, cy)); } g.strokePath(); g.fillStyle(0xfff2a8, .5).fillCircle(x, y, 22); });
+    this.flash('lightning', x, y - 120, 62, 240);
+    this.flash('impact', x, y, 44, 36);
   }
   private line(x: number, y: number, a: number, dmg: number, now: number): void {
     const L = RELIC.jiyingLength, half = RELIC.jiyingWidth / 2, c = Math.cos(a), s = Math.sin(a);
@@ -175,7 +181,7 @@ export class BossRelics {
       if (t >= 0 && t <= L && d <= half + 12) this.h.hit(e, dmg, now);
     }
     this.metrics.jiying++;
-    this.flash(g => { g.lineStyle(half, 0xf0d9a0, .55).lineBetween(x, y, x + c * L, y + s * L); g.lineStyle(3, 0xffffff, .9).lineBetween(x, y, x + c * L, y + s * L); });
+    this.flash('halberd', x + c * L / 2, y + s * L / 2, RELIC.jiyingWidth, L, a + Math.PI / 2);
   }
   private fan(x: number, y: number, a: number, dmg: number, now: number): void {
     const R = RELIC.bainiaoRange, arc = RELIC.bainiaoArc;
@@ -183,7 +189,10 @@ export class BossRelics {
       .sort((p, q) => Math.hypot(p.x - x, p.y - y) - Math.hypot(q.x - x, q.y - y)).slice(0, RELIC.bainiaoCount);
     for (const e of inCone) this.h.hit(e, dmg, now);
     this.metrics.bainiao++;
-    this.flash(g => { g.lineStyle(3, 0xffe6a8, .95); for (let i = 0; i < RELIC.bainiaoCount; i++) { const t = a - arc / 2 + arc * i / (RELIC.bainiaoCount - 1); g.lineBetween(x, y, x + Math.cos(t) * R, y + Math.sin(t) * R); } });
+    for (let i = 0; i < RELIC.bainiaoCount; i++) {
+      const t = a - arc / 2 + arc * i / (RELIC.bainiaoCount - 1);
+      this.flash('spear', x + Math.cos(t) * R / 2, y + Math.sin(t) * R / 2, R, 14, t);
+    }
   }
   /** 当前在场的力士（敌我描边 / 测试用）：精灵与脚底。 */
   lishiUnits(): Array<{ sprite: Phaser.GameObjects.Image; foot: { x: number; y: number }; visible: boolean }> { return this.lishi.map(l => ({ sprite: l.v.body, foot: { x: l.bx, y: l.by }, visible: l.v.body.visible && l.v.body.alpha > .05 })); }
@@ -193,14 +202,15 @@ export class BossRelics {
     if (free) { free.used = true; free.body.setVisible(true); free.ring.setVisible(free.ring.texture.key === 'lishi_fx'); free.tag.setVisible(free.tag.texture.key === 'lishi_tag'); return free; }
     const s = this.h.scene, special = s.textures.exists(LISHI_WALK.key) && s.textures.exists(LISHI_ATK.key);
     if (special) for (const k of [LISHI_WALK.key, LISHI_ATK.key]) s.textures.get(k).setFilter(v2Filter(RENDER_SCALE));
-    const key = special ? LISHI_WALK.key : LISHI_FALLBACK.find(k => s.textures.exists(k) && s.textures.get(k).has('down_0')) ?? '__WHITE';
-    const body = s.add.image(0, 0, key, special ? 0 : key === '__WHITE' ? undefined : 'down_0').setName('relic-lishi');
-    if (!special) { body.setTint(0xffe7a0); if (key === '__WHITE') body.setDisplaySize(18, 26); else body.setScale(Math.min(1, 64 / Math.max(1, body.height))); }
-    const fxKey = s.textures.exists('lishi_fx') ? 'lishi_fx' : '__WHITE';
-    const ring = s.add.image(0, 0, fxKey, fxKey === 'lishi_fx' ? 0 : undefined).setBlendMode(Phaser.BlendModes.ADD).setName('relic-lishi-ring').setVisible(fxKey === 'lishi_fx');
+    const key = special ? LISHI_WALK.key : LISHI_FALLBACK.find(k => s.textures.exists(k) && s.textures.get(k).has('down_0')) ?? 'yellow_swordsman-walk-v4';
+    const body = s.add.image(0, 0, key, special ? 0 : 'down_0').setName('relic-lishi');
+    if (!special) body.setTint(0xffe7a0).setScale(Math.min(1, 64 / Math.max(1, body.height)));
+    const fxKey = s.textures.exists('lishi_fx') ? 'lishi_fx' : FIELD_PAINT;
+    const ring = s.add.image(0, 0, fxKey, fxKey === 'lishi_fx' ? 0 : 'ring').setBlendMode(Phaser.BlendModes.ADD).setName('relic-lishi-ring').setVisible(fxKey === 'lishi_fx');
     if (fxKey === 'lishi_fx') ring.setScale(76 / 218); // 光圈宽约占格 85%：显示约 76 像素宽
-    const fx = s.add.image(0, 0, fxKey, fxKey === 'lishi_fx' ? 6 : undefined).setBlendMode(Phaser.BlendModes.ADD).setOrigin(.5, .82).setScale(.42).setVisible(false).setName('relic-lishi-fx');
-    const tag = s.add.image(0, 0, s.textures.exists('lishi_tag') ? 'lishi_tag' : '__WHITE').setName('relic-lishi-tag');
+    const fx = s.add.image(0, 0, fxKey, fxKey === 'lishi_fx' ? 6 : 'impact').setBlendMode(Phaser.BlendModes.ADD).setOrigin(.5, .82).setScale(.42).setVisible(false).setName('relic-lishi-fx');
+    const hasTag = s.textures.exists('lishi_tag');
+    const tag = s.add.image(0, 0, hasTag ? 'lishi_tag' : FIELD_PAINT, hasTag ? undefined : 'standard').setName('relic-lishi-tag');
     if (tag.texture.key === 'lishi_tag') tag.setScale(17 / tag.height); else tag.setVisible(false);
     const v = { body, ring, tag, fx, used: true }; this.lishiPool.push(v); this.metrics.lishiViews++; return v;
   }
@@ -214,5 +224,10 @@ export class BossRelics {
     v.tag.setPosition(x, y - 132 * V2_TROOP_SCALE - 8).setDepth(actorDepth(y) + .5);
     v.fx.setDepth(actorDepth(y) + .6);
   }
-  clear(): void { for (const v of this.lishiPool.splice(0)) for (const o of [v.body, v.ring, v.tag, v.fx]) o.destroy(); this.lishi.length = 0; this.fx.destroy(); }
+  clear(): void {
+    for (const v of this.lishiPool.splice(0)) for (const o of [v.body, v.ring, v.tag, v.fx]) o.destroy();
+    this.lishi.length = 0;
+    for (const image of this.flashes) { this.h.scene.tweens.killTweensOf(image); image.destroy(); }
+    this.flashes.clear();
+  }
 }

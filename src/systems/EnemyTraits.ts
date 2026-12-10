@@ -1,3 +1,4 @@
+import { battleFlash } from './ArtEffects';
 import Phaser from 'phaser';
 import { actorDepth, DEPTH, FONT } from '../config';
 import type { EnemyDef } from '../data/enemies';
@@ -47,7 +48,7 @@ export interface TraitHost {
   boss?: () => Enemy | null;
 }
 
-interface St { badge?: Phaser.GameObjects.Text; called?: boolean; life: number; next: number; drop: number; slamAt: number; sx: number; sy: number; owner?: Enemy; ownerLife?: number; ang: number;
+interface St { badge?: Phaser.GameObjects.Text; badgeUntil?:number; called?: boolean; life: number; next: number; drop: number; slamAt: number; sx: number; sy: number; owner?: Enemy; ownerLife?: number; ang: number;
   /** 第二批：朝向（盾墙 / 举盾）、两态 / 预警 / 腾空、伏兵是否还藏着、目标点、出生时间、跟随的布景（火船）、冲刺到何时、腾空起点 */
   disguised?: boolean; face?: number; phase?: 'up' | 'down' | 'move' | 'warn' | 'air' | 'roll'; until?: number; shots?: number; hidden?: boolean; tx?: number; ty?: number; born?: number; imgs?: Phaser.GameObjects.Components.Transform[]; dashUntil?: number; air?: { x0: number; y0: number; from: number }; boom?: boolean }
 interface Hazard { look?: 'slam' | 'arrows'; fire?: { ms: number; r: number; dmg: number }; id: string; kind: 'stone' | 'fire'; x: number; y: number; r: number; from: number; at: number; end: number; damage: number; allyDamage: number; tick: number; img?: Phaser.GameObjects.Image | Phaser.GameObjects.Sprite }
@@ -159,11 +160,9 @@ export class EnemyTraits {
     if (s.next === 0) s.next = now + 600 + Math.random() * 900;
     if (s.hidden) return this.lurk(e, s, now, target);
     const dx = target.x - e.x, dy = target.y - e.y, dist = Math.hypot(dx, dy) || 1, nx = dx / dist, ny = dy / dist;
-    const label=ROSTER[e.def.roster ?? '']?.label;
-    if(label)this.badge(e,s,label);
     switch (t.kind) {
       case 'signal': return this.signal(e,s,t,dt,now,dist,nx,ny);
-      case 'brace': this.badge(e,s,s.phase==='warn'?'架枪 · 绕侧':'拒骑兵');return this.lancer(e,s,t,dt,now,dist,nx,ny);
+      case 'brace': if(s.phase==='warn')this.badge(e,s,'架枪 · 绕侧');return this.lancer(e,s,t,dt,now,dist,nx,ny);
       case 'fanarcher': return this.fanarcher(e,s,t,dt,now,dist,nx,ny);
       case 'heavy': return this.heavy(e, s, t, dt, now, target, dist, nx, ny);
       case 'healer': return this.healer(e, s, t, dt, now, dist, nx, ny);
@@ -197,10 +196,11 @@ export class EnemyTraits {
   private clearNewWarning(life:number):void {const wf=warnFx(this.h.scene);wf.cancel('trait-lance-'+life);for(let i=-1;i<=1;i++)wf.cancel('trait-fan-'+life+'-'+i);}
   private badge(e:Enemy,s:St,label:string):void {
     if(!s.badge)s.badge=this.h.scene.add.text(e.x,e.y-64,label,{fontFamily:FONT,fontSize:'13px',color:'#f5d5a2',stroke:'#221510',strokeThickness:3}).setOrigin(.5).setName('trait-badge-'+e.spawnId);
-    s.badge.setText(label).setPosition(e.x,e.y-64).setDepth(actorDepth(e.y)+.2);
+    s.badgeUntil=this.now()+550;
+    s.badge.setVisible(true).setText(label).setPosition(e.x,e.y-64).setDepth(actorDepth(e.y)+.2);
   }
   private signal(e:Enemy,s:St,t:Extract<TraitDef,{kind:'signal'}>,dt:number,now:number,dist:number,nx:number,ny:number):boolean {
-    if(s.called){this.badge(e,s,'传令已毕');return false;}
+    if(s.called)return false;
     if(s.phase==='warn'){
       e.moveVx=e.moveVy=0;this.badge(e,s,'鸣号 '+Math.max(0,((s.until??now)-now)/1000).toFixed(1)+'秒');
       if(now>=(s.until??Infinity)){
@@ -213,13 +213,13 @@ export class EnemyTraits {
         this.badge(e,s,'援兵已至');
       }return true;
     }
-    this.badge(e,s,'传令骑');
     if(dist>t.range){this.h.move(e,nx,ny,dt);return true;}
     if(now>=s.next){s.phase='warn';s.until=now+t.warnMs;e.moveVx=e.moveVy=0;e.startAttack(now,dirOf(nx,ny));e.windupCol=0;e.attackUntil=s.until+180;return true;}
     if(dist<t.range*.55)this.h.move(e,-nx*.65,-ny*.65,dt);else e.moveVx=e.moveVy=0;return true;
   }
   private fanarcher(e:Enemy,s:St,t:Extract<TraitDef,{kind:'fanarcher'}>,dt:number,now:number,dist:number,nx:number,ny:number):boolean {
-    const wf=warnFx(this.h.scene),id='trait-fan-'+e.spawnId;this.badge(e,s,s.phase==='warn'?'散射 · 避箭道':'散射弩');
+    const wf=warnFx(this.h.scene),id='trait-fan-'+e.spawnId;
+    if(s.phase==='warn')this.badge(e,s,'散射 · 避箭道');
     if(s.phase==='warn'){
       e.moveVx=e.moveVy=0;const face=s.face??0,k=1-((s.until??now)-now)/t.warnMs;
       for(let i=-1;i<=1;i++)wf.lane(id+'-'+i,'charge',e.x,e.y,face+i*t.spread,t.range,14,k,now);
@@ -416,7 +416,7 @@ export class EnemyTraits {
       if (now >= (s.until ?? 0)) {
         s.phase = undefined; this.metrics.sweeps += 1; wf.shapeImpact(id, 'sweep', e.x, e.y, t.range, s.face ?? 0, now); this.h.sfx('hitHeavy');
         const p = this.h.player, d = Math.hypot(p.x - e.x, p.y - e.y);
-        if (p.alive && d <= t.range + p.radius * .5 && this.frontDiff(e, s.face ?? 0) <= Phaser.Math.DegToRad(t.arcDeg / 2) && p.takeDamage(t.damage, now)) this.h.scene.cameras.main.flash(90, 180, 40, 40, false);
+        if (p.alive && d <= t.range + p.radius * .5 && this.frontDiff(e, s.face ?? 0) <= Phaser.Math.DegToRad(t.arcDeg / 2) && p.takeDamage(t.damage, now)) battleFlash(this.h.scene, 90, 0xb42828);
         this.h.hurtTroops(e.x + Math.cos(s.face ?? 0) * t.range * .5, e.y + Math.sin(s.face ?? 0) * t.range * .5, t.range * .6, t.allyDamage);
       }
       return true;
@@ -482,7 +482,7 @@ export class EnemyTraits {
       wf.lane(id, 'charge', e.x, e.y, a, t.range, t.width, 1 - ((s.until ?? now) - now) / t.warnMs, now);
       if (now >= (s.until ?? 0)) {
         s.phase = undefined; this.metrics.thrusts += 1; wf.shapeImpact(id, 'charge', e.x, e.y, t.range, a, now, t.width); this.h.sfx('hitHeavy');
-        if (this.inLane(e.x, e.y, a, t.range, t.width)) { const p = this.h.player; if (p.takeDamage(t.damage, now)) this.h.scene.cameras.main.flash(90, 180, 40, 40, false); }
+        if (this.inLane(e.x, e.y, a, t.range, t.width)) { const p = this.h.player; if (p.takeDamage(t.damage, now)) battleFlash(this.h.scene, 90, 0xb42828); }
         if(t.kind==='brace'&&this.h.hurtTroopsLane)this.h.hurtTroopsLane(e.x,e.y,a,t.range,t.width,t.allyDamage);else this.h.hurtTroops(e.x + Math.cos(a) * t.range * .5, e.y + Math.sin(a) * t.range * .5, t.width, t.allyDamage);
       }
       return true;
@@ -521,7 +521,7 @@ export class EnemyTraits {
       if (now >= (s.until ?? 0)) {
         s.phase = undefined; this.metrics.snipes += 1; this.h.sfx('enemyArrow');
         this.h.fireArrow(e, e.x + Math.cos(a) * t.length, e.y + Math.sin(a) * t.length, 0, 900); // 只是那一箭的样子；伤害按预警线判
-        if (this.inLane(e.x, e.y, a, t.length, t.width)) { const p = this.h.player; if (p.takeDamage(t.damage, now)) this.h.scene.cameras.main.flash(90, 180, 40, 40, false); }
+        if (this.inLane(e.x, e.y, a, t.length, t.width)) { const p = this.h.player; if (p.takeDamage(t.damage, now)) battleFlash(this.h.scene, 90, 0xb42828); }
         for (let k = 1; k <= 4; k++) this.h.hurtTroops(e.x + Math.cos(a) * t.length * k / 4, e.y + Math.sin(a) * t.length * k / 4, t.width, t.damage);
       }
       return true;
@@ -592,7 +592,7 @@ export class EnemyTraits {
         const img = key ? sc.add.image(x0, y0, key, 5).setDisplaySize(t.width * 1.3, t.width * 1.3).setDepth(DEPTH.projectile).setRotation(a + Math.PI / 2) : null;
         let hit = false; const t0 = now;
         sc.tweens.addCounter({ from: 0, to: 1, duration: ms, onUpdate: tw => { const k = tw.getValue() ?? 0, x = x0 + Math.cos(a) * t.length * k, y = y0 + Math.sin(a) * t.length * k; img?.setPosition(x, y);
-          const p = this.h.player; if (!hit && p.alive && Math.hypot(p.x - x, p.y - y) < t.width / 2 + p.radius) { hit = true; if (p.takeDamage(t.damage, this.now())) sc.cameras.main.flash(90, 180, 40, 40, false); } },
+          const p = this.h.player; if (!hit && p.alive && Math.hypot(p.x - x, p.y - y) < t.width / 2 + p.radius) { hit = true; if (p.takeDamage(t.damage, this.now())) battleFlash(sc, 90, 0xb42828); } },
           onComplete: () => { img?.destroy(); this.h.hurtTroops(x0 + Math.cos(a) * t.length * .5, y0 + Math.sin(a) * t.length * .5, t.width, t.allyDamage); void t0; } });
       }
       return true;
@@ -675,10 +675,11 @@ export class EnemyTraits {
   // ———— 每帧：落石、地火、毒箭、中毒 ————
   update(now: number): void {
     const p = this.h.player, wf = warnFx(this.h.scene);
-    for(const [e,s]of this.st)if(s.badge){
-      if(!e.active||e.spawnId!==s.life){this.clearNewWarning(s.life);s.badge.destroy();s.badge=undefined;}
-      else {s.badge.setPosition(e.x,e.y-64).setDepth(actorDepth(e.y)+.2);const t=e.def.trait;
-        if(s.phase==='warn'&&(e.stunUntil>now||e.routUntil>now)&&t&&(t.kind==='signal'||t.kind==='brace'||t.kind==='fanarcher'||(t.kind==='healer'&&!!t.channelMs))){s.phase=undefined;s.next=now+(t.kind==='signal'?t.retryMs:t.everyMs);s.badge.setText('起手中断');this.clearNewWarning(s.life);}
+    for(const [e,s]of this.st)if(s.badge || s.phase==='warn'){
+      if(!e.active||e.spawnId!==s.life){this.clearNewWarning(s.life);s.badge?.destroy();s.badge=undefined;s.phase=undefined;}
+      else {const t=e.def.trait;
+        if(s.phase==='warn'&&(e.stunUntil>now||e.routUntil>now)&&t&&(t.kind==='signal'||t.kind==='brace'||t.kind==='fanarcher'||(t.kind==='healer'&&!!t.channelMs))){s.phase=undefined;s.next=now+(t.kind==='signal'?t.retryMs:t.everyMs);this.badge(e,s,'起手中断');this.clearNewWarning(s.life);}
+        if(s.badge?.visible){if(now>=(s.badgeUntil??0))s.badge.setVisible(false);else s.badge.setPosition(e.x,e.y-64).setDepth(actorDepth(e.y)+.2);}
       }
     }
     if (this.snareUntil && now >= this.snareUntil) { this.snareUntil = 0; p.snareSpeedMul = 1; } // 绳网到时松开
@@ -726,7 +727,7 @@ export class EnemyTraits {
   poisonStacks(now = this.now()): number { return this.poison.filter(x => x > now).length; }
 
   clear(): void {
-    for(const s of this.st.values())if(s.badge){s.badge.destroy();this.clearNewWarning(s.life);}
+    for(const s of this.st.values())if(s.badge || s.phase==='warn'){s.badge?.destroy();this.clearNewWarning(s.life);}
     for (const z of this.hazards) z.img?.destroy();
     for (const d of this.darts) d.img.destroy();
     for (const s of this.st.values()) for (const im of s.imgs ?? []) (im as unknown as Phaser.GameObjects.GameObject).destroy();
@@ -738,7 +739,7 @@ export class EnemyTraits {
 
   private hitPlayer(x: number, y: number, r: number, damage: number, now: number): void {
     const p = this.h.player;
-    if (p.alive && Math.hypot(p.x - x, p.y - y) <= r + p.radius * .5 && p.takeDamage(damage, now)) this.h.scene.cameras.main.flash(90, 180, 40, 40, false);
+    if (p.alive && Math.hypot(p.x - x, p.y - y) <= r + p.radius * .5 && p.takeDamage(damage, now)) battleFlash(this.h.scene, 90, 0xb42828);
   }
 
   private addFire(x: number, y: number, r: number, now: number, ms: number, damage: number): void {

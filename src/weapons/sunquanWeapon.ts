@@ -28,7 +28,7 @@ export const SUNQUAN_DEF = {
 };
 export const sunquanReach = (level: number, ziran = 0): number => Math.round(Q.reach[lv(level)] * (1 + Q.ziran * ziran));
 
-interface Volley { at: number; x: number; y: number; r: number; dmg: number; slow: boolean }
+interface Volley { cast:WeaponHost; at: number; x: number; y: number; r: number; dmg: number; slow: boolean }
 interface Slow { x: number; y: number; r: number; until: number }
 interface SqState { slashes: number; volleys: number; landed: number; switches: number; stance: number; stanceSet: boolean; pending: Volley[]; slows: Slow[]; healAcc: number }
 const STATE = new WeakMap<Player, SqState>();
@@ -47,7 +47,7 @@ function densest(host: WeaponHost, range: number): Enemy | null {
 
 function orderVolley(host: WeaponHost, st: SqState, time: number, dmg: number, r: number, slow: boolean, rounds: number, gapMs: number): void {
   const t = densest(host, Q.volleyRange); if (!t) return;
-  for (let i = 0; i < rounds; i++) st.pending.push({ at: time + Q.volleyDelayMs + i * gapMs, x: t.x, y: t.y, r, dmg, slow });
+  for (let i = 0; i < rounds; i++) st.pending.push({ cast:host, at: time + Q.volleyDelayMs + i * gapMs, x: t.x, y: t.y, r, dmg, slow });
   st.volleys++; host.sfx.play('atk_bow');
 }
 
@@ -74,7 +74,7 @@ export function sunquanBehavior(host: WeaponHost, weapon: WeaponState, dt: numbe
   if (st.stance === 0) { st.healAcc += dt; if (st.healAcc >= 1) { st.healAcc -= 1; host.healAlliesIn?.(pl.x, pl.y, Q.zuoduan.r, S.heal * (zuoduan ? 2 * k : 1)); } }
   // 齐射落地 / 减速区
   for (const v of st.pending) if (time >= v.at) {
-    for (const e of host.grid.query(v.x, v.y, v.r + 40)) if (e.active && !e.isSupplySlot && Math.hypot(e.x - v.x, e.y - v.y) <= v.r + e.radius) host.hitEnemy(e, v.dmg, time, 'arrow');
+    for (const e of host.grid.query(v.x, v.y, v.r + 40)) if (e.active && !e.isSupplySlot && Math.hypot(e.x - v.x, e.y - v.y) <= v.r + e.radius) v.cast.hitEnemy(e, v.dmg, time, 'arrow');
     playSheet(s, 'fx_awaken_archery', v.x, v.y - 10, { size: v.r * 2.4, ms: 480, depth: 41, add: true, name: 'sq-volley' }); st.landed++;
     if (v.slow) st.slows.push({ x: v.x, y: v.y, r: v.r, until: time + Q.gongnu.slowMs });
   }
@@ -87,6 +87,8 @@ export function sunquanBehavior(host: WeaponHost, weapon: WeaponState, dt: numbe
 
   weapon.cooldownLeft -= dt;
   if (weapon.cooldownLeft > 0) return;
+
+  host=host.beginAttack?.()??host;
   const reach = sunquanReach(weapon.level, g.masteries.ziran ?? 0) * pl.passive.rangeMultiplier('guding_dao');
   const target = meleeTarget(host, reach); // 只挑刀够得着的（smartTarget 挑的最密处可能刚好够不着，整把刀卡住）
   if (!target) return;

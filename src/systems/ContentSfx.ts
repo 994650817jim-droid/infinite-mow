@@ -17,16 +17,20 @@ type Cfg = AttackSfxConfig;
 /** fx 组：战斗特效；priority 2 的不受分组上限约束（大事件、提示音）。 */
 const F = (dur: number, throttleMs: number, max = 2, priority: 0 | 1 | 2 = 1, pitchVar = .05): Cfg => ({ dur, throttleMs, max, priority, pitchVar, group: 'fx' });
 const A = (dur: number): Cfg => ({ dur, throttleMs: 1500, max: 1, priority: 0, pitchVar: .08, group: 'amb' });
+const windup = (dur: number): Cfg => ({...F(dur, 350, 1, 2), group: 'warning'});
 
 export const CONTENT_SFX_CONFIG: Record<string, Cfg> = {
+  warband_footfall: F(.16, 390, 1, 0),
+  variant_fire_bulwark:F(.24,150,1), variant_fire_recall:F(.26,150,1),
+  variant_bow_cross:F(.23,130,1), variant_bow_line:F(.16,130,1),
   // 武将出招起手（招牌技 / 被动触发）；被动版另叠 cast_sigil
   cast_guanyu: F(.7, 500, 1, 2), cast_zhangfei: F(.7, 500, 1, 2), cast_zhaoyun: F(.6, 500, 1, 2), cast_zhuge: F(.8, 500, 1, 2),
   cast_huangzhong: F(.6, 500, 1, 2), cast_machao: F(.6, 500, 1, 2), cast_weiyan: F(.7, 500, 1, 2), cast_liubei: F(.8, 500, 1, 2),
   cast_pangtong: F(.7, 500, 1, 2), cast_huangyueying: F(.6, 500, 1, 2), cast_sunshangxiang: F(.6, 500, 1, 2), cast_diaochan: F(.8, 500, 1, 2), cast_lvbu: F(.7, 500, 1, 2), cast_zhangliao: F(.7, 500, 1, 2), cast_zhouyu: F(.8, 500, 1, 2), cast_taishici: F(.7, 500, 1, 2), cast_mengde: F(.8, 500, 1, 2), cast_ganning: F(.7, 500, 1, 2), cast_dianwei: F(.8, 500, 1, 2), cast_sunquan: F(.8, 500, 1, 2), cast_menghuo: F(.8, 500, 1, 2), cast_zhurong: F(.7, 500, 1, 2),
   cast_sigil: F(.9, 600, 1, 2, .02),
   // 首领主题：起手（蓄力 / 法阵）与命中
-  bcast_blood: F(.7, 350, 1), bcast_yellow: F(.8, 350, 1), bcast_dust: F(.7, 350, 1), bcast_quake: F(.8, 350, 1),
-  bcast_wall: F(.7, 350, 1), bcast_lance: F(.6, 350, 1), bcast_ink: F(.8, 350, 1), bcast_wei: F(.7, 350, 1),
+  bcast_blood: windup(.7), bcast_yellow: windup(.8), bcast_dust: windup(.7), bcast_quake: windup(.8),
+  bcast_wall: windup(.7), bcast_lance: windup(.6), bcast_ink: windup(.8), bcast_wei: windup(.7),
   bhit_blood: F(.45, 120), bhit_yellow: F(.6, 120), bhit_dust: F(.55, 120), bhit_quake: F(.7, 140),
   bhit_wall: F(.5, 120), bhit_lance: F(.4, 110), bhit_ink: F(.6, 120), bhit_wei: F(.55, 120),
   bburst: F(1, 800, 1, 2),
@@ -78,6 +82,16 @@ const PENTA = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66];
 
 type Recipe = (v: SfxVoice, t: number, p: number) => number;
 export const CONTENT_SFX: Record<string, Recipe> = {
+  warband_footfall:(voice,t,pitch)=>{
+    voice.noise(t,.085,'lowpass',580*pitch,.046,180);
+    voice.tone(t,.065,'sine',106*pitch,.038,62*pitch);
+    voice.noise(t+.068,.08,'bandpass',810*pitch,.019,430);
+    return .16;
+  },
+  variant_fire_bulwark:(v,t,p)=>{thud(v,t,175*p,.058,.13);flare(v,t+.025,.19,.044,550,1600);return .24;},
+  variant_fire_recall:(v,t,p)=>{whoosh(v,t,.20,1800*p,400*p,.065);v.tone(t+.13,.11,'triangle',280*p,.05,135*p);return .26;},
+  variant_bow_cross:(v,t,p)=>{v.pluck(t,410*p,.065,.10);v.pluck(t+.065,620*p,.065,.15);return .23;},
+  variant_bow_line:(v,t,p)=>{v.tone(t,.11,'triangle',720*p,.052,335*p);v.noise(t+.045,.045,'bandpass',970,.065,600);return .16;},
   // ================= 武将出招起手：短促「起势」——兵器亮相 / 气劲涌起，每人一种质感（无人声）
   cast_guanyu: (v, t, p) => { whoosh(v, t, .45, 300 * p, 1400 * p, .05, .9); v.tone(t + .05, .5, 'sawtooth', 98 * p, .018, 92 * p, .08); bell(v, t + .12, 330 * p, .02, .6); return .7; },
   cast_zhangfei: (v, t, p) => { drum(v, t, .09, 90 * p); drum(v, t + .14, .07, 80 * p); v.swell(t, .5, 'lowpass', 200, 900, .05, .8, .15); return .7; },
@@ -268,6 +282,7 @@ Object.assign(CONTENT_SFX, <Record<string, Recipe>>{ seal_stamp: (v, t, p) => { 
 
 /** 响度校准倍数（tools/render-sfx.mjs 实测后填；未列出的 = 1）。 */
 const LEVEL: Record<string, number> = {
+  warband_footfall: .4,
   // 觉醒（2026-11-21，峰值约 -14 dBFS：低于首领倒下、高于命中与升级）
   awaken_fire: 0.79, awaken_stratagem: 0.81, awaken_archery: 0.90, awaken_cavalry: 0.83, awaken_warrior: 0.77, awaken_formation: 0.86,
   // 音效第二批（2026-11-20 夜）

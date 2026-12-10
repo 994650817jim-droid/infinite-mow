@@ -90,7 +90,7 @@ export const GUANDU_STORY: StoryChapter = {
         { who: 'scout', text: '颜良收拾白马残兵，与文丑合军渡河，要报白马之仇！' },
         { who: 'xunyou', text: '丞相把辎重散在道上——此所以饵敌，何去之？' },
         { who: 'caocao', text: '（笑）诸军听令：等袁军下马争抢辎重，再一齐杀出。' },
-        { tip: true, text: '河北双雄一起上：颜良步战抡大刀，文丑骑马回马枪、抢辎重回血——先烧辎重。两人喊「夹击」时，冲锋道会交叉成 X，斜着走出去。' },
+        { tip: true, text: '轻骑离营争粮时，可截骑，也可趁隙攻营。文丑会抢辎重回血；河北双雄喊「夹击」时，斜着走出交叉的冲锋道。' },
       ] },
       // 双首领关（dual-boss-spec 5.1）：颜良先登场，文丑 1.2 秒后接一句（台词在 data/dualBossPlans.ts）
       bossIntro: { id: 'guandu-2.bossIntro', type: 'bossIntro', lines: [{ who: 'yanliang', text: '白马一败，今日加倍讨回！' }] },

@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import {leaveRoomForArrowPin} from './ArrowPinClearance';
 import { DEPTH, FONT, IS_DESKTOP, GAME_HEIGHT } from '../config';
 import {STAR_COMBOS,type StarOuterView} from '../data/starOuter';
 import { STAR_FEEDBACK, STAR_HUD, STAR_ICON_FILE, starIconKey, starIconUrl } from '../data/starFx';
@@ -39,6 +40,7 @@ export class StarBuffHud {
     this.runtimeBars=scene.add.graphics().setName('star-runtime-bars');this.runtimeText=label(0,0,'',IS_DESKTOP?12:16).setLineSpacing(IS_DESKTOP?8:10).setName('star-runtime-status');this.root.add([this.runtimeBars,this.runtimeText]);
     this.tip = scene.add.container(0, 0).setVisible(false); this.tipBg = scene.add.graphics(); this.tipTitle = label(10, 8, '', 15); this.tipText = label(10, 32, '', 13, '#d4c7ad').setWordWrapWidth(228, true).setLineSpacing(3);
     this.tip.add([this.tipBg, this.tipTitle, this.tipText]); this.root.add(this.tip);
+    leaveRoomForArrowPin(scene,this.root,this.slots.map(s=>({root:s.root,art:[s.frame,s.image,s.text]})),H.size);
     scene.input.on('pointerdown',this.outside);this.root.once('destroy',()=>scene.input?.off('pointerdown',this.outside));scene.events.once('shutdown',()=>scene.input.off('pointerdown',this.outside));
   }
   private readonly outside=():void=>{this.pinned=this.hover=null;this.tip.setVisible(false);};

@@ -34,7 +34,7 @@ export class DefenseWallV2 {
   /** 走道贴图的纹理名（walkway_a + b 横拼成一张；占段变红的那层复用）。 */
   readonly walkKey = 'defv2_walk_ab';
   /** 城门楼两层（整张在人后、外侧城垛往下在人前）；城门破了换成破门版（同尺寸同标注）。 */
-  private gatePassage?: Phaser.GameObjects.Graphics;
+  private gatePassage?: Phaser.GameObjects.Container;
   private gateSortie = false;
   private gateBack: Phaser.GameObjects.Image | null = null; private gateFront: Phaser.GameObjects.Image | null = null; private gateBroken = false;
   /** 测试读。 */
@@ -178,13 +178,13 @@ export class DefenseWallV2 {
     { this.gateBack = s.add.image(g.gx, g.F, KEY.gate).setOrigin(.5, A.gate.ground / A.gate.h).setScale(gs).setDepth(actorDepth(g.top) - .01).setName('defv2-gate'); this.art.push(this.gateBack);
       const front = s.add.image(g.gx, g.F, KEY.gate).setOrigin(.5, A.gate.ground / A.gate.h).setScale(gs).setDepth(actorDepth(g.W) + .005).setName('defv2-gate-front');
       front.setCrop(0, A.gate.crenel, A.gate.w, A.gate.h - A.gate.crenel); this.art.push(front); this.gateFront = front; if (this.gateBroken) this.setGateBroken(true);
-      // 原画门洞坐标；独立地道暗面与内开门侧边，仅显示在出城窗口。无新碰撞、无持续粒子。
-      const passage = s.add.graphics().setPosition(g.gx - A.gate.w * gs / 2, g.F - A.gate.ground * gs)
+      // 破门原画左半侧露出通道，右半侧是残门。镜像通道一侧以保留完整的出城门拱。
+      const tex = s.textures.get(KEY.gateBroken), halfFrame = 'sortie-passage-half';
+      if (!tex.has(halfFrame)) tex.add(halfFrame, 0, 342, 598, 91, 209);
+      const left = s.add.image(0, 0, KEY.gateBroken, halfFrame).setOrigin(1, 0);
+      const right = s.add.image(0, 0, KEY.gateBroken, halfFrame).setOrigin(0, 0).setFlipX(true);
+      const passage = s.add.container(g.gx + (433 - A.gate.w / 2) * gs, g.F + (598 - A.gate.ground) * gs, [left, right])
         .setScale(gs).setDepth(front.depth + .001).setName('defv2-gate-passage');
-      passage.fillStyle(0x171512, 1).fillPoints([{x:342,y:807},{x:342,y:680},{x:350,y:648},{x:370,y:622},{x:399,y:605},{x:433,y:598},{x:466,y:605},{x:494,y:623},{x:515,y:649},{x:525,y:681},{x:525,y:807}], true);
-      passage.fillStyle(0x302820, 1).fillPoints([{x:342,y:807},{x:380,y:780},{x:489,y:780},{x:525,y:807}], true);
-      passage.lineStyle(3,0x4d3b29,1).lineBetween(355,671,355,800).lineBetween(512,671,512,800);
-      passage.lineStyle(2,0x756047,.65).lineBetween(349,698,349,799).lineBetween(518,698,518,799);
       this.gatePassage = passage.setVisible(this.gateSortie && !this.gateBroken); this.art.push(passage);
       // 门楼后排女墙（楼阁两侧）原图带垛口、走道图是平压顶，接缝处一边垛口一边平顶——两侧盖一条走道图的女墙带，内侧女墙一路平顶接过去（楼阁不盖）
       const half = A.gate.w * gs / 2, pav = (A.gate.pavR - A.gate.pavL) / 2 * gs;

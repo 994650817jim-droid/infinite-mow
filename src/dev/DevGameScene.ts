@@ -349,8 +349,8 @@ export class DevGameScene extends GameScene {
     for (let guard = 0; guard < 60 && this.mode === 'levelup'; guard++) this.chooseUpgrade(0);
   }
 
-  protected override hitEnemy(enemy: Enemy, rawDamage: number, time: number, source: 'melee' | 'arrow' | 'fire' = 'melee', fromAlly = false, weaponHit = true): boolean {
-    return super.hitEnemy(enemy, this.devOneHit ? rawDamage * 10000 : rawDamage, time, source, fromAlly, weaponHit);
+  protected override hitEnemy(enemy: Enemy, rawDamage: number, time: number, source: 'melee' | 'arrow' | 'fire' = 'melee', fromAlly = false, weaponHit = true, ...context:import('../systems/SchoolVariantCombat').VariantHitContext): boolean {
+    return super.hitEnemy(enemy, this.devOneHit ? rawDamage * 10000 : rawDamage, time, source, fromAlly, weaponHit,...context);
   }
 
   override update(time: number, delta: number): void {

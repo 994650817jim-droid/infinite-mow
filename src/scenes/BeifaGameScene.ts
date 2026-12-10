@@ -57,14 +57,13 @@ export function beifaGameSceneClass(Base: typeof GameScene, cfg: ArcSceneConfig)
     /** 陈仓：城门没破之前城墙北面算墙内（只刷远程；GameScene.behindClosedWall、data/gateSpawn）。 */
     protected behindClosedWall(x: number, y: number): { line: number } | null { return this.arcStage === 2 && this.siege?.gateAlive && y < this.siege.wallY - 10 ? { line: this.siege.wallY } : super.behindClosedWall(x, y); }
     /** 城墙专项检查 W6：陈仓城墙封死后，城门没破之前城里的兵出不来——刷兵点落在城墙北面就镜像到南面。 */
-    protected spawnAroundPlayer(kind: EnemyKind, force = false): Enemy | null {
-      const s = this as unknown as { player: { x: number; y: number }; spawnEnemy(k: EnemyKind, x: number, y: number, h?: number, f?: boolean): Enemy | null };
+    protected spawnAroundPlayer(kind: EnemyKind, force = false, fieldWave = false): Enemy | null {
       if (this.arcStage === 2 && this.siege?.gateAlive) {
-        const p = s.player, a = Math.random() * Math.PI * 2, d = this.spawnRingDistance(), wy = this.siege.wallY + 60; // 刷在屏幕外更远处（GameScene.spawnRingDistance）
+        const p = this.player, a = Math.random() * Math.PI * 2, d = this.spawnRingDistance(), wy = this.siege.wallY + 60; // 刷在屏幕外更远处（GameScene.spawnRingDistance）
         let y = p.y + Math.sin(a) * d; if (y < wy) y = wy + (wy - y);
-        return s.spawnEnemy(kind, p.x + Math.cos(a) * d, y, undefined, force);
+        return this.spawnRegularAt(kind, p.x + Math.cos(a) * d, y, force, fieldWave);
       }
-      return super.spawnAroundPlayer(kind, force);
+      return super.spawnAroundPlayer(kind, force, fieldWave);
     }
     update(time: number, delta: number): void {
       const s = this as unknown as Host;

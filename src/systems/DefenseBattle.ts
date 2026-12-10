@@ -1,3 +1,4 @@
+import {FIELD_PAINT} from '../ui/FieldPaint';
 import Phaser from 'phaser';
 import { boxDist, propFootprint, type Box } from './PropFootprint';
 import { DEPTH, FONT, GAME_HEIGHT, GAME_WIDTH, actorDepth } from '../config';
@@ -210,7 +211,7 @@ export class DefenseBattle {
   }
   private spawnLadder(): void {
     if (this.done) return; const D = DEFENSE, s = this.h.scene, x = this.o.gateX + (Math.random() < .5 ? -1 : 1) * (240 + Math.random() * 300), y = this.o.wallLine - 40;
-    const warn = s.add.graphics().setDepth(DEPTH.fx).setName('defense-ladder-warn'); warn.lineStyle(3, 0xff7a5a, .9).strokeEllipse(x, y, 110, 46);
+    const warn=s.add.image(x,y,FIELD_PAINT,'ring').setDisplaySize(110,46).setDepth(DEPTH.fx).setName('defense-ladder-warn');
     s.tweens.add({ targets: warn, alpha: .3, duration: 300, yoyo: true, repeat: Math.ceil(D.ladderWarnMs / 600) });
     s.time.delayedCall(D.ladderWarnMs, () => {
       warn.destroy(); if (this.done) return;
@@ -245,13 +246,13 @@ export class DefenseBattle {
   private openPrep(): void {
     const s = this.h.scene, P = DEFENSE.prep, W = GAME_WIDTH, y = GAME_HEIGHT - 120;
     const root = s.add.container(0, 0).setScrollFactor(0).setDepth(DEPTH.hud + 3).setName('defense-prep'); this.ui = root;
-    const bg = s.add.rectangle(W / 2, y, 560, 92, 0x120c08, .82).setStrokeStyle(1.5, 0xc9a35d, .9); root.add(bg);
+    const bg = s.add.image(W / 2, y, 'ui_panel').setDisplaySize(560, 92).setAlpha(.92); root.add(bg);
     const head = s.add.text(W / 2, y - 30, '', { fontFamily: FONT, fontSize: '14px', color: '#f0d79e', resolution: 2 }).setOrigin(.5).setName('defense-prep-head'); root.add(head);
     // 价格按章 / 喘息次数涨，同一次喘息里同一项再买更贵（prepCost）；先看做不做得成再扣粮（原来门已破 / 没有阵亡弓手也照扣）
     const bought: Record<string, number> = {}, paints: Array<() => void> = [];
     const btn = (x: number, label: string, base: number, name: string, fn: () => boolean) => {
       const cost = (): number => prepCost(base, this.o.chapter ?? 2, this.wave, bought[name] ?? 0);
-      const b = s.add.rectangle(x, y + 12, 160, 40, 0x5a1f14, .95).setStrokeStyle(1.2, 0xf0c070).setInteractive({ useHandCursor: true }).setName(name);
+      const b = s.add.image(x, y + 12, 'ui_button').setDisplaySize(160, 40).setInteractive({ useHandCursor: true }).setName(name);
       const t = s.add.text(x, y + 12, '', { fontFamily: FONT, fontSize: '14px', color: '#ffe9bd', resolution: 2 }).setOrigin(.5).setName(name + '-label');
       const paint = (): void => { const c = cost(); t.setText(label + ' · ' + c + ' 钱币').setColor(this.h.food() >= c ? '#ffe9bd' : '#9a8a70'); }; paints.push(paint); paint();
       b.on('pointerup', () => { const c = cost(); if (this.h.food() >= c && fn() && this.h.spend(c)) { bought[name] = (bought[name] ?? 0) + 1; this.stats.prepSpent += c; this.h.sfx('uiClick'); } else this.h.sfx('playerHurt'); for (const f of paints) f(); });

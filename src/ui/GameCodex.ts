@@ -5,6 +5,7 @@ import {CHARACTER_PASSIVES} from '../data/passives';
 import {WEAPON_META,weaponName} from '../data/upgrades';
 import {MARTIALS} from '../systems/RunGrowth';
 import {FONT,HEADING_FONT,GAME_WIDTH as W,GAME_HEIGHT as H,IS_DESKTOP as D,BALANCE,TITLE_FONT} from '../config';
+import {isEnglish,translate} from '../i18n/language';
 import {visualTextureKey} from '../systems/ReadableTextures';
 import {lqButton,lqHitBox,lqPanel,lqSkin,type LqState} from './LacquerKit';
 import {SURRENDER_MOVES} from '../data/surrenderMoves';
@@ -46,7 +47,8 @@ export class GameCodex {
   this.root.once('destroy',()=>{scene.input.off('wheel',this.wheel);scene.input.off('pointerdown',this.down);scene.input.off('pointermove',this.move);scene.input.off('pointerup',this.up);scene.input.off('pointerupoutside',this.up);scene.input.keyboard?.off('keydown-ESC',this.escape);scene.load.off('complete',this.loaded);this.mask?.destroy();this.maskGraphics?.destroy();});
   this.render();
  }
- private get perPage(){return D?12:8;}
+ private get columns(){return isEnglish()?3:4;}
+ private get perPage(){return this.columns*(D?3:2);}
  close():void{if(this.root.active)this.root.destroy();}
  private escape=()=>this.close();
  private loaded=()=>{if(this.root.active)this.render();};
@@ -67,28 +69,36 @@ export class GameCodex {
   const items=hero&&this.ownedOnly?all.filter(c=>!c.locked):all;
   if(!items.some(c=>c.i===this.index))this.index=items[0]?.i??0;
   const pages=Math.max(1,Math.ceil(items.length/this.perPage));this.page=Phaser.Math.Clamp(this.page,0,pages-1);
-  const gx=24,listW=D?362:W-48,cw=(listW-24)/4,ch=D?78:88,gap=8,gy=D?154:194;
+  const visibleItems=items.slice(this.page*this.perPage,(this.page+1)*this.perPage);
+  if(visibleItems.length&&!visibleItems.some(item=>item.i===this.index))this.index=visibleItems[0].i;
+  const gx=24,listW=D?362:W-48,cols=this.columns,gap=8,cw=(listW-(cols-1)*gap)/cols,ch=D?78:88,gy=D?154:194;
   this.content.add(this.text(gx,D?112:144,foe?'敌军 · '+items.length+'类':hero?'已解锁 '+unlocked.size+'/'+CHARACTERS.length:sur?'专属招式 · '+items.length+'位':'我方兵种 · '+items.length+'类',D?14:17).setName('codex-count'));
   if(hero)this.button(this.content,gx+listW-66,D?120:154,this.ownedOnly?'已解锁':'全部武将','codex-filter',()=>{this.ownedOnly=!this.ownedOnly;this.page=0;this.render();},132);
-  if(foe)this.button(this.content,gx+listW-86,D?120:154,CODEX_CHAPTERS[this.enemyChapter].short+' ▸','codex-enemy-chapter',()=>{this.enemyChapter=(this.enemyChapter+1)%CODEX_CHAPTERS.length;this.index=chapterEnemies(this.enemyChapter)[0]??0;this.page=0;this.render();},172);
-  for(const [slot,item]of items.slice(this.page*this.perPage,(this.page+1)*this.perPage).entries()){
-   const x=gx+cw/2+(slot%4)*(cw+gap),y=gy+ch/2+Math.floor(slot/4)*(ch+gap),sel=this.index===item.i;
+  if(foe)this.button(this.content,gx+listW-86,D?120:154,translate(CODEX_CHAPTERS[this.enemyChapter].short)+' ▸','codex-enemy-chapter',()=>{this.enemyChapter=(this.enemyChapter+1)%CODEX_CHAPTERS.length;this.index=chapterEnemies(this.enemyChapter)[0]??0;this.page=0;this.render();},172);
+  for(const [slot,item]of visibleItems.entries()){
+   const x=gx+cw/2+(slot%cols)*(cw+gap),y=gy+ch/2+Math.floor(slot/cols)*(ch+gap),sel=this.index===item.i;
    const g=this.scene.add.graphics();let state:LqState=sel?'on':'idle';const paint=()=>{g.clear();lqButton(g,x,y,cw,ch,state,sel?'cinnabar':'quiet');};paint();
    const hit=this.scene.add.rectangle(x,y,cw,ch,0,.001).setInteractive({useHandCursor:true}).setName('codex-item-'+item.i).on('pointerup',()=>{this.index=item.i;this.render();}).on('pointerover',()=>{if(!sel){state='hover';paint();}}).on('pointerout',()=>{if(!sel){state='idle';paint();}});this.content.add([g,hit]);
    const key=foe?this.enemyKey(item.i):hero?CHARACTERS[item.i].portrait:sur?'':this.troopKey(TROOP_KINDS[item.i]);
-   if(key&&this.scene.textures.exists(key)){const tex=this.scene.textures.get(key),frame=hero?undefined:tex.has('down_0')?'down_0':0,img=this.scene.add.image(x,y-12,key,frame);img.setScale(Math.min((D?38:44)/img.width,(D?38:44)/img.height));if(item.locked)img.setTintFill(0x655c4d);this.content.add(img);}
-   else if(!sur)this.content.add(this.text(x,y-12,hero||foe?item.name.slice(0,1):TROOPS[TROOP_KINDS[item.i]].mark,20).setOrigin(.5));
-   this.content.add(this.text(x,sur?y-8:y+14,item.name,foe?(D?12:16):D?14:18,HEADING_FONT).setOrigin(.5).setColor(sel?'#fff3d6':item.locked?'#a4977e':'#e9d5b0'));
-   if(item.locked)this.content.add(this.text(x,y+31,'未归附',D?10:12).setOrigin(.5).setColor('#a4977e'));
+   if(key&&this.scene.textures.exists(key)){const tex=this.scene.textures.get(key),frame=hero?undefined:tex.has('down_0')?'down_0':0,img=this.scene.add.image(x,y-(isEnglish()?17:12),key,frame);img.setScale(Math.min((D?38:44)/img.width,(D?38:44)/img.height));if(item.locked)img.setTintFill(0x655c4d);this.content.add(img);}
+   else if(!sur)this.content.add(this.text(x,y-12,isEnglish()?translate(item.name).slice(0,1):hero||foe?item.name.slice(0,1):TROOPS[TROOP_KINDS[item.i]].mark,20).setOrigin(.5));
+   const label=this.text(x,sur?y-8:y+14,item.name,foe?(D?12:16):D?14:18,HEADING_FONT).setOrigin(.5).setColor(sel?'#fff3d6':item.locked?'#c4b69e':'#e9d5b0');
+   if(isEnglish()){
+    label.setFontFamily('Arial, sans-serif').setFontSize(D?14:17).setAlign('center').setWordWrapWidth(cw-12,false);
+    const maxHeight=item.locked?24:32;
+    label.setScale(Math.min(1,(cw-12)/Math.max(1,label.width),maxHeight/Math.max(1,label.height)));
+   }
+   this.content.add(label);
+   if(item.locked)this.content.add(this.text(x,y+(isEnglish()?28:31),'未归附',D?10:12).setOrigin(.5).setColor('#a4977e'));
    if(sur)this.content.add(this.text(x,y+13,surrenderedIds().includes(SURRENDERED[item.i].id)?'已归附':'招式资料',11).setOrigin(.5));
   }
-  const listBottom=gy+Math.min(D?3:2,Math.ceil(items.length/4))*(ch+gap);
+  const listBottom=gy+Math.min(D?3:2,Math.ceil(items.length/cols))*(ch+gap);
   if(pages>1){this.button(this.content,gx+48,listBottom+(D?22:30),'上一页','codex-prev',()=>{this.page--;this.render();},96,this.page>0);this.content.add(this.text(gx+listW/2,listBottom+(D?22:30),(this.page+1)+' / '+pages,14).setOrigin(.5).setName('codex-page'));this.button(this.content,gx+listW-48,listBottom+(D?22:30),'下一页','codex-next',()=>{this.page++;this.render();},96,this.page<pages-1);}
   const x=D?420:30,y=D?116:listBottom+(pages>1?80:18),width=D?W-x-32:W-72;
   let name='',body='',status='';
   if(foe){const e=CODEX_ENEMIES[this.index];name=e.name;status=CODEX_CHAPTERS[this.enemyChapter].title+' · 战术资料';body=enemyCodexBody(e);}
   else if(hero){const c=CHARACTERS[this.index],locked=!unlocked.has(c.id),stats=HERO_STATS[c.id];name=c.name+' · '+(c.faction??'蜀');status=locked?LOCKED_HINT:lordRules()&&lordHero()===c.id?'本档主公 · 已解锁':'已解锁 · 武将资料';
-   body=locked?LOCKED_HINT+'\n\n继续征战，留意来投与劝降机会。归附后可查看完整兵器、被动与武艺资料。':c.desc+'\n\n基础本色（Lv.1）\n力量 '+stats.base[0]+' · 敏捷 '+stats.base[1]+' · 智力 '+stats.base[2]+' · 统御 '+stats.base[3]+'\n模板生命 '+Math.round(BALANCE.player.maxHp*c.hpMul)+' · 模板移速 '+Math.round(BALANCE.player.speed*c.speedMul)+'\n角色伤害系数 ×'+c.damageMul.toFixed(2)+'\n模板数值未计入四维本色、等级、装备、星图与战役加成；实战以属性面板为准。\n\n本命兵器 · '+weaponName(c.startWeapon,c.id)+'\n'+WEAPON_META[c.startWeapon].desc+'\n\n天赋被动 · '+CHARACTER_PASSIVES[c.id].name+'\n'+CODEX_PASSIVES[c.id]+'\n\n专属武艺（各最高Lv.3）\n'+Object.values(MARTIALS).filter(m=>m.character===c.id).map(m=>m.name+'：'+m.desc).join('\n\n');
+   body=locked?(isEnglish()?'':LOCKED_HINT+'\n\n')+'继续征战，留意来投与劝降机会。归附后可查看完整兵器、被动与武艺资料。':c.desc+'\n\n基础本色（Lv.1）\n力量 '+stats.base[0]+' · 敏捷 '+stats.base[1]+' · 智力 '+stats.base[2]+' · 统御 '+stats.base[3]+'\n模板生命 '+Math.round(BALANCE.player.maxHp*c.hpMul)+' · 模板移速 '+Math.round(BALANCE.player.speed*c.speedMul)+'\n角色伤害系数 ×'+c.damageMul.toFixed(2)+'\n模板数值未计入四维本色、等级、装备、星图与战役加成；实战以属性面板为准。\n\n本命兵器 · '+weaponName(c.startWeapon,c.id)+'\n'+WEAPON_META[c.startWeapon].desc+'\n\n天赋被动 · '+CHARACTER_PASSIVES[c.id].name+'\n'+CODEX_PASSIVES[c.id]+'\n\n专属武艺（各最高Lv.3）\n'+Object.values(MARTIALS).filter(m=>m.character===c.id).map(m=>m.name+'：'+m.desc).join('\n\n');
   }else if(sur){const c=SURRENDERED[this.index],m=SURRENDER_MOVES[c.id];name=c.name+' · '+c.title;status=surrenderedIds().includes(c.id)?'本档已归附':'随行招式资料 · 不代表已招募';body='随行兵器\n按「'+TEMPLATES[c.template].name+'」模板出手。\n\n专属招式 · '+m.name+'\n'+m.desc+'\n\n触发条件\n累计出手 '+m.every+' 次，且距上次至少 '+m.cd/1000+' 秒，两项同时满足才释放。\n\n基础倍率\n每段为随行普通攻击的 '+Math.round(m.dmg*100)+'%，每段最多命中 '+m.maxHits+' 名敌人。\n\n识别提示\n预警与命中特效为友军淡青色。可玩武将与降将随行招式不是同一套技能。\n\n来源：'+m.from;
   }else{const k=TROOP_KINDS[this.index],d=TROOPS[k];name=d.name;status='基础Lv.1 · 不含训练和增益';body='兵种定位\n'+TROOP_ROLE[k]+'\n\n基础属性\n生命 '+d.hp+' · 护甲 '+d.armor+'\n'+(k==='medic'?'基础治疗':'每次伤害')+' '+d.damage+' · 行动间隔 '+d.cooldown+'秒\n'+(k==='medic'?'治疗距离':'攻击距离')+' '+d.range+' · 移速 '+d.speed+'\n\n招募\n基础价格 '+d.cost+' 钱币；实际费用随在编人数变化，请以招募界面为准。\n\n兵种升阶\n'+d.perk+'\n\n配合说明\n护阵时跟随保护主将，出击时按现有索敌规则作战。定位是配队建议，不代表强制站位或专门锁定某类敌人。\n\n实际属性会受到训练、装备、武将与军团效果影响；不设固定兵力人数上限。';}
   this.content.add(this.text(x,y,name,D?23:22,HEADING_FONT).setColor('#f6dc9a').setName('codex-detail-title').setWordWrapWidth(width,true));

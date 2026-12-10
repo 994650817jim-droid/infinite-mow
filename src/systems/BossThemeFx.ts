@@ -127,16 +127,22 @@ export function playCastFx(scene: Phaser.Scene, t: BossTheme | null, kind: CastK
   else if (kind === 'glint') { const d = size / K.glintFrac; img.setOrigin(.5, .5).setDisplaySize(d, d).setDepth(o.depth ?? DEPTH.fx + 1); }
   else { const d = size / K.burstFrac; img.setOrigin(.5, .62).setDisplaySize(d, d).setDepth(o.depth ?? DEPTH.fx + 1); }
   const peak = o.alpha ?? (kind === 'aura' ? .6 : kind === 'sigil' ? .55 : .9); castLive++;
+  img.once('destroy', () => { castLive--; });
   if (kind === 'burst') sceneSfx(scene, 'bburst'); else if (kind !== 'glint') sceneSfx(scene, bossCastSfx(t)); // 起手音（蓄力 / 法阵；狂暴爆发另一声）
   const st = { u: 0 };
   scene.tweens.add({ targets: st, u: 1, duration: ms, ease: 'Linear',
-    onUpdate: () => {
+    onUpdate: tween => {
+      if (!img.active) { tween.stop(); return; }
+      if (o.follow) {
+        const p = o.follow();
+        if (!p) { tween.stop(); img.destroy(); return; }
+        img.setPosition(p.x, p.y);
+      }
       const u = st.u, f = kind === 'aura' ? Math.floor(u * ms / 130) % 4 : Math.min(3, Math.floor(u * 4));
       const a = kind === 'glint' || kind === 'burst' ? peak * (1 - Math.max(0, u - .55) / .45) : peak * Math.min(1, u * 6, (1 - u) * 5 + .15);
       img.setFrame(first + f).setAlpha(Math.max(0, Math.min(1, a)));
-      const p = o.follow?.(); if (p) img.setPosition(p.x, p.y); else if (o.follow) st.u = 1;
     },
-    onComplete: () => { castLive--; img.destroy(); } });
+    onComplete: () => img.destroy() });
   return true;
 }
 /**

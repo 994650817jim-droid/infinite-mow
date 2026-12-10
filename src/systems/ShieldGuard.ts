@@ -1,3 +1,4 @@
+import { FIELD_PAINT } from '../ui/FieldPaint';
 import Phaser from 'phaser';
 import type {Enemy} from '../entities/Enemy';
 import {SHIELD} from '../data/shields';
@@ -37,7 +38,7 @@ export class ShieldBars {
   /** 碎盾：几片木铁碎片飞散。 */
   shatter(x: number, y: number): void {
     for (let i = 0; i < 5; i++) {
-      const a = -Math.PI / 2 + (i - 2) * .6, piece = this.scene.add.rectangle(x, y - 14, 7, 5, i % 2 ? 0x7a5532 : 0x9aa4b0).setDepth(DEPTH.fx).setRotation(a);
+      const a = -Math.PI / 2 + (i - 2) * .6, piece = this.scene.add.image(x, y - 14, FIELD_PAINT, 'chips').setDisplaySize(13, 9).setTint(i % 2 ? 0xc8a173 : 0xb0bdcd).setDepth(DEPTH.fx).setRotation(a);
       this.scene.tweens.add({targets: piece, x: x + Math.cos(a) * 34, y: y - 14 + Math.sin(a) * 26 + 22, angle: 220, alpha: 0, duration: 520, ease: 'Quad.easeOut', onComplete: () => piece.destroy()});
     }
   }

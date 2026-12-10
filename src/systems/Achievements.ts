@@ -7,6 +7,7 @@ import Phaser from 'phaser';
 import { GAME_WIDTH, FONT, HEADING_FONT } from '../config';
 import type { WorldSave } from '../world/WorldStore';
 import { TOWN_BUILDINGS } from '../town/TownData';
+import { warbandPage } from './WarbandSession';
 
 export type AchievementGroup = '战斗' | '天下' | '城镇' | '军务';
 export interface AchievementDef { id: string; name: string; desc: string; group: AchievementGroup }
@@ -58,7 +59,7 @@ export function unlock(id: string): boolean {
   const def = ACHIEVEMENTS.find(a => a.id === id); if (!def) return false;
   const s = load(); if (s.unlocked[id]) return false;
   s.unlocked[id] = Date.now(); save(s);
-  try { (window as unknown as { imDesktop?: { achievement?: (id: string) => void } }).imDesktop?.achievement?.(id); } catch { /* Steam 不可用 */ }
+  try { if(!warbandPage)(window as unknown as { imDesktop?: { achievement?: (id: string) => void } }).imDesktop?.achievement?.(id); } catch { /* Steam 不可用 */ }
   toast(def);
   return true;
 }

@@ -25,7 +25,7 @@ export const DIANWEI_DEF = {
 };
 export const dianweiWhirlR = (level: number, huwei = 0): number => Math.round(D.whirlR[lv(level)] * (1 + D.huwei * huwei));
 
-interface Shot { x: number; y: number; ux: number; uy: number; went: number; dmg: number; hit: Set<string>; img: Phaser.GameObjects.Image | null }
+interface Shot { cast:WeaponHost; x: number; y: number; ux: number; uy: number; went: number; dmg: number; hit: Set<string>; img: Phaser.GameObjects.Image | null }
 interface DwState { attacks: number; throws: number; whirls: number; rages: number; pulses: number; leeched: number; shots: Shot[]; rageWhirlAt: number; pulseAt: number }
 const STATE = new WeakMap<Player, DwState>();
 const state = (pl: Player): DwState => { let s = STATE.get(pl); if (!s) { s = { attacks: 0, throws: 0, whirls: 0, rages: 0, pulses: 0, leeched: 0, shots: [], rageWhirlAt: 0, pulseAt: 0 }; STATE.set(pl, s); } return s; };
@@ -73,7 +73,7 @@ export function dianweiBehavior(host: WeaponHost, weapon: WeaponState, dt: numbe
     for (const e of host.grid.query(sh.x, sh.y, D.throwW + 40)) {
       if (!e.active || e.isSupplySlot || Math.hypot(e.x - sh.x, e.y - sh.y) > D.throwW + e.radius) continue;
       const key = e.uid + ':' + e.spawnId; if (sh.hit.has(key)) continue; sh.hit.add(key);
-      host.hitEnemy(e, sh.dmg, time, 'melee');
+      sh.cast.hitEnemy(e, sh.dmg, time, 'melee');
       playSheet(s, 'fx_dianwei_hit', e.x, e.y - 12, { size: 70, ms: 220, depth: 42, add: true, name: 'dw-hit' });
     }
   }
@@ -82,6 +82,8 @@ export function dianweiBehavior(host: WeaponHost, weapon: WeaponState, dt: numbe
 
   weapon.cooldownLeft -= dt;
   if (weapon.cooldownLeft > 0) return;
+
+  host=host.beginAttack?.()??host;
   const pool = host.grid.query(pl.x, pl.y, D.range + 40).filter(e => e.active && !e.isSupplySlot && !e.invulnerable && e.def.behavior !== 'wall' && Math.hypot(e.x - pl.x, e.y - pl.y) <= D.range + e.radius)
     .sort((a, b) => Math.hypot(a.x - pl.x, a.y - pl.y) - Math.hypot(b.x - pl.x, b.y - pl.y));
   if (!pool.length) return;
@@ -94,7 +96,7 @@ export function dianweiBehavior(host: WeaponHost, weapon: WeaponState, dt: numbe
     targets.forEach((t, i) => {
       const dx = t.x - pl.x, dy = t.y - pl.y, d = Math.hypot(dx, dy) || 1, spread = i >= pool.length ? (i % 2 ? .18 : -.18) : 0, a = Math.atan2(dy, dx) + spread;
       const img = s.textures.exists('dianwei_halberd') ? host.add.image(pl.x, pl.y - 12, 'dianwei_halberd').setDisplaySize(48, 32).setDepth(42).setName('dw-halberd') : null;
-      st.shots.push({ x: pl.x, y: pl.y, ux: Math.cos(a), uy: Math.sin(a), went: 0, dmg: base * D.throwMul * (huzhu ? 1 : 1), hit: new Set(), img }); st.throws++;
+      st.shots.push({ cast:host, x: pl.x, y: pl.y, ux: Math.cos(a), uy: Math.sin(a), went: 0, dmg: base * D.throwMul * (huzhu ? 1 : 1), hit: new Set(), img }); st.throws++;
       if (i === 0) { pl.faceDirection(cardinal(dx / d, dy / d), 200); pl.playAction('attack', cardinal(dx / d, dy / d)); }
     });
     playSheet(s, 'fx_dianwei_throw', pl.x, pl.y - 14, { size: 120, ms: 260, depth: 41, add: true, rotation: Math.atan2(pool[0].y - pl.y, pool[0].x - pl.x), name: 'dw-throw' });

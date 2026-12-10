@@ -1,3 +1,4 @@
+import {fieldPaintFor} from '../ui/FieldPaint';
 import { fixedBossDamage } from '../data/survivorBossBalance';
 import Phaser from 'phaser';
 import { DEPTH } from '../config';
@@ -155,17 +156,14 @@ export class CaorenBoss extends ArcBossV2<Move> {
     for (let i = 0; i < 8; i++) {
       const a0 = -Math.PI + i * step + GATE_OFFSET, a1 = a0 + step, kind = this.gates[i], nk = this.nextGates[i];
       const blink = warning && Math.floor(now / 160) % 2 === 0, show = blink ? nk : kind;
-      if (show !== 'none') {
-        // 生 / 死门铺底调淡（.2/.22 → .08/.11），靠门名文字认门；轮转前闪烁照旧
-        const col = show === 'live' ? 0x5fae5a : 0xb8382a, al = show === 'live' ? .08 : .11;
-        g.fillStyle(col, al);
-        for (let k = 0; k < 6; k++) { const t0 = a0 + step * k / 6, t1 = a0 + step * (k + 1) / 6; g.fillTriangle(this.cx, this.cy, this.cx + Math.cos(t0) * R, this.cy + Math.sin(t0) * R * .8, this.cx + Math.cos(t1) * R, this.cy + Math.sin(t1) * R * .8); }
+      const mid=a0+step/2, tx=this.cx+Math.cos(mid)*R*.78, ty=this.cy+Math.sin(mid)*R*.78*.8;
+      if(show!=='none'){
+        const d=R*.52;
+        fieldPaintFor(g).stamp(show==='live'?'herb':'fire',this.cx+Math.cos(mid)*d,this.cy+Math.sin(mid)*d*.8,29,34,0,.8);
       }
-      // 占位分界（阵盘图到之前）：每 18px 一个 4px 方块
-      if (!this.disc) for (let r = 30; r <= R; r += 18) { const x = this.cx + Math.cos(a0) * r, y = this.cy + Math.sin(a0) * r * .8; g.fillStyle(0x1a1310, .55).fillRect(Math.round(x) - 3, Math.round(y) - 3, 6, 6); g.fillStyle(0xf2c27a, .6).fillRect(Math.round(x) - 2, Math.round(y) - 2, 4, 4); }
-      // 外缘：每 10° 一个方块
-      if (!this.disc) for (let t = a0; t < a1; t += Math.PI / 18) { const x = this.cx + Math.cos(t) * R, y = this.cy + Math.sin(t) * R * .8; g.fillStyle(0xf2c27a, .45).fillRect(Math.round(x) - 2, Math.round(y) - 2, 4, 4); }
-      const mid = a0 + step / 2, tx = this.cx + Math.cos(mid) * R * .78, ty = this.cy + Math.sin(mid) * R * .78 * .8;
+      if(!this.disc){
+        fieldPaintFor(g).stamp('star',this.cx+Math.cos(a0)*R,this.cy+Math.sin(a0)*R*.8,12,12,0,.75);
+      }
       this.texts[i].setPosition(tx, ty).setText(show === 'live' ? '生门' : show === 'dead' ? '死门' : GATE_NAMES[i]).setColor(show === 'live' ? '#c8f0b0' : show === 'dead' ? '#ffb3a0' : '#e8d7b0').setAlpha(show === 'none' ? .45 : 1).setFontSize(show === 'none' ? 15 : 20);
     }
   }
@@ -174,7 +172,7 @@ export class CaorenBoss extends ArcBossV2<Move> {
     const b = this.h.boss, r = b.radius + 20, half = CR.wall.frontDeg * Math.PI / 360;
     for (let k = -3; k <= 3; k++) {
       const a = this.facing + half * k / 3.5, x = Math.round(b.x + Math.cos(a) * r), y = Math.round(b.y - 18 + Math.sin(a) * r * .8);
-      this.gfx.fillStyle(0x1a1310, 1).fillRect(x - 7, y - 10, 14, 20); this.gfx.fillStyle(0x7d7468, 1).fillRect(x - 6, y - 9, 12, 18); this.gfx.fillStyle(0xf2c27a, .6 + .3 * Math.sin(now / 100 + k)).fillRect(x - 6, y - 9, 12, 3);
+      fieldPaintFor(this.gfx).stamp('shield',x,y,18,22,0,.88+.12*Math.sin(now/100+k));
     }
   }
   private enterPhase2(now: number): void {

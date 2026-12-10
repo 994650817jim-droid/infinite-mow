@@ -1,10 +1,12 @@
 import { loadFormationArt } from '../systems/FormationFx';
+import { isEnglish, translate } from '../i18n/language';
 import {pointsLeftText,starWord} from '../data/pointsHint';
 import {starMapOn} from '../data/starMap';
 import { drawFormationPanel } from './FormationPanel';
 import { MECHANICS, mechLockText, mechOpen, mechShown, takeMechIntros, type MechId } from '../data/mechanicUnlocks';
 /** 行营页签 → 玩法：未开放的页签不出现（11-20「开放前隐藏而不是灰掉」），其余往左挤。军需商人第二章、将帅帐四维 2-3、军医 1-1 打完。 */
 const CAMP_TAB_MECH: Record<number, MechId | undefined> = { 2: 'merchant', 3: 'attributes', 4: 'medic', 5: 'formation' };
+const ENGLISH_TAB:Record<number,string> = {0:'Recruit',2:'Market',3:'Command',4:'Medic',5:'Formations'};
 /** 行营引子（mechanicUnlocks at 'camp'）落在哪个页签。 */
 const CAMP_INTRO_TAB: Partial<Record<MechId, number>> = { merchant: 2, medic: 4 };
 import Phaser from 'phaser';import {ItemTooltip} from './ItemTooltip';import {drawBuildOverview} from './BuildOverview';import {wornTokens} from '../systems/CharmEffects';import {tokenSlots,gearGuideSeen,markGearGuideSeen} from '../systems/ItemStore';import {GAME_WIDTH as W,GAME_HEIGHT as H,IS_DESKTOP as D,FONT,HEADING_FONT,DEPTH,screenPoint} from '../config';import type {Player} from '../entities/Player';import type {Legion} from '../systems/Legion';import {campOption,type CampOffer} from '../systems/CampMarket';import {merchantStockForVisit,saveMerchantStock,type MerchantStock} from '../systems/MerchantStock';import {MerchantShop} from './MerchantShop';import {MEDIC_FIGURE,drawCampFigure,type FigurePlace} from './CampFigure';import {CAMP_TRAINING,type CampTrainingId,type CampGroup} from '../data/camp';import {INITIAL_TROOPS,TROOPS,type TroopKind} from '../data/legion';import {TREASURES,type TacticId,type TreasureId,type BuildTag} from '../data/builds';import {getCharacter} from '../data/characters';import {WEAPON_META} from '../data/upgrades';import {ATTRIBUTE_INFO,MARTIALS,type AttributeId,type MasteryId} from '../systems/RunGrowth';import type {ItemInstance} from '../data/items';import {troopBadge} from './TroopBadge';import {loadTroopPortraits} from '../systems/TroopPortraits';
@@ -40,6 +42,9 @@ export class CampRestUI {
  set tacticOffer(v:CampOffer|null){if(this.stock){this.stock.tactic=v;saveMerchantStock(this.stock);}}
  /** 行囊（休整时可换装、换马）。由 GameScene 设置。 */
  onOpenBag?:()=>void;
+ onReadJournal?:()=>void;
+ temporaryBuildEffects?:()=>string[];
+ private journalLink:Phaser.GameObjects.Text;
  /** 天下地图出征（营寨开放后）：休整时可回营寨。设置后显示「回营寨」按钮，点两次确认（本局成长不保留）。 */
  onReturnHome?:()=>void;
  private homeBtn!:Phaser.GameObjects.Text;private homeArmed=false;private homeGfx?:Phaser.GameObjects.Graphics;
@@ -54,12 +59,15 @@ export class CampRestUI {
  onChanged?:()=>void;
  /** 出征前整军（GameScene.openPreCamp）：本关名；设了就把右上「下一关 · X」写成「出征 · 本关名」，商人货架另算一次来访。 */
  preBattle?:string;
+ intelForCamp?: (refresh:()=>void) => {name:string;detail:string;toggle?:(()=>void)} | null;
  /** 行囊里有几件比身上好的兵装（data/gearAuto.ts）：> 0 时「行囊」按钮带小红点；第一次还会在页面下方提示一次。 */
  gearUpgrades?:()=>number;
  /** 属性点提醒（data/pointsHint.ts）：有没加的点、且有地方能加时，顶部资源行后面写「属性点 N 未加」。 */
  pointsHint?:()=>{n:number;where:string}|null;
  private bagDot?:Phaser.GameObjects.Arc;
  private visit='';private tab=0;private page=0;private destination='';private notice='';
+ private viewingSquads=false;
+ private squadPages={A:0,B:0};
  constructor(private scene:Phaser.Scene,private player:Player,private army:Legion,depart:()=>void){
   this.root=scene.add.container(0,0).setScrollFactor(0).setDepth(DEPTH.overlay+2).setVisible(false).setName('camp-rest');
   const background=scene.add.image(W/2,H/2,'rest_camp').setScrollFactor(0);
@@ -70,6 +78,9 @@ export class CampRestUI {
   this.purse=scene.add.image(0,0,'__DEFAULT').setScrollFactor(0).setName('camp-coin-purse').setVisible(false);this.root.add(this.purse); /* 铜钱正面帧 coin_flip 第 0 帧（钱币串 coin_string 在 20px 下只剩一道细线，不用；ui/CoinFly 按需载入）；载入前不显示 */
   this.next=this.text(D?W-40:28,D?30:110,'',D?16:17).setColor('#d2c3a6');if(D)this.next.setOrigin(1,0);
   this.root.add([this.header,this.resources,this.next]);
+  this.journalLink=this.text(D?190:180,D?17:30,'本关战报',16).setColor('#e7c991').setPadding(6,8)
+    .setName('camp-campaign-journal').setInteractive({useHandCursor:true}).setVisible(false);
+  this.journalLink.on('pointerup',()=>this.onReadJournal?.());this.root.add(this.journalLink);
   // 2026-11-18 用户：「这里 ui 水墨特效太多了」→ 整页只留底部「率军出征」一处水墨笔刷，其余换漆底描金（LacquerKit）
   this.ink=false;
   let bagLeft:number;
@@ -109,8 +120,10 @@ export class CampRestUI {
   const tabW=D?172:(W-48)/TABS.length,tabY=D?96:155;this.tabW=tabW;
   TABS.forEach(([i,label,icon],slot)=>{const x=D?40+slot*180:24+slot*tabW;const frame=scene.add.image(x+(tabW-6)/2,tabY+23,warPanelTexture(scene,tabW-6,46)).setScrollFactor(0).setVisible(!this.ink);this.tabFrames.push(frame);this.root.add(frame);
    this.tabInk.push(null);
-   if(scene.textures.exists(icon)){const ic=scene.add.image(x+21,tabY+(D?22:21),icon).setDisplaySize(D?29:27,D?29:27).setScrollFactor(0);this.tabIcons.push(ic);this.root.add(ic);}else this.tabIcons.push(null);
-   const hit=this.text(x,tabY,label,D?17:16).setPadding(D?43:39,D?12:13,0,0).setFixedSize(tabW-6,46).setInteractive({useHandCursor:true}).setName('camp-tab-'+i);
+   const compactTab = isEnglish() && !D;
+   if(!compactTab&&scene.textures.exists(icon)){const ic=scene.add.image(x+21,tabY+(D?22:21),icon).setDisplaySize(D?29:27,D?29:27).setScrollFactor(0);this.tabIcons.push(ic);this.root.add(ic);}else this.tabIcons.push(null);
+   const hit=this.text(x,tabY,isEnglish()?ENGLISH_TAB[i]:label,D?17:16).setPadding(compactTab?0:D?43:39,D?12:13,0,0).setFixedSize(tabW-6,46).setInteractive({useHandCursor:true}).setName('camp-tab-'+i);
+   if(compactTab)hit.setAlign('center');
    hit.setData('tab',i).setData('slot',slot).on('pointerdown',()=>{const lk=CAMP_TAB_MECH[i];if(lk&&!mechOpen(lk)){this.notice=MECHANICS[lk].name+' · '+mechLockText(lk);this.render();return;}this.tab=i;this.page=0;this.notice='';this.render();}).on('pointerover',()=>hit.setColor('#fff0cd')).on('pointerout',()=>hit.setColor(i===this.tab?'#f6dfb0':'#bcae93'));this.tabs.push(hit);this.root.add(hit);
   });
   this.tabLine=scene.add.rectangle(0,tabY+43,10,2,0xe8c27a,1).setOrigin(0,.5).setScrollFactor(0).setName('camp-tab-line');this.root.add(this.tabLine);
@@ -138,7 +151,8 @@ export class CampRestUI {
  /** 营帐按钮：沿用首页的漆匾样式；返回可点击区域（保留原 setName / pointerdown 接口）。 */
  private button(x:number,y:number,s:string,fn:()=>void,width=150,enabled=true,height=36,target:Phaser.GameObjects.Container=this.body){
   const cx=x+width/2,cy=y+22,g=this.scene.add.graphics().setScrollFactor(0);
-  const cap=this.scene.add.text(cx,cy,s,{fontFamily:HEADING_FONT,fontSize:(D?15:16)+'px',color:'#ffe9bd',resolution:2}).setOrigin(.5).setLetterSpacing(s.length>5?0:2).setScrollFactor(0);
+  const cap=this.scene.add.text(cx,cy,s,{fontFamily:HEADING_FONT,fontSize:(D?15:16)+'px',color:'#ffe9bd',resolution:2}).setOrigin(.5).setLetterSpacing(isEnglish()||s.length>5?0:2).setScrollFactor(0);
+  if(isEnglish())cap.setScale(Math.min(1,(width-14)/Math.max(1,cap.width)));
   const hit=this.scene.add.rectangle(cx,cy,width,height,0,.001).setScrollFactor(0);if(enabled)hit.setInteractive({useHandCursor:true});
   let sel=false;const paint=(st:string='idle')=>{if(!g.scene)return;if(st==='selected')sel=true;const ls:LqState=!enabled?'off':st==='selected'?'on':st==='hover'?'hover':st==='pressed'||st==='down'?'down':sel?'on':'idle';g.clear();const d=lqButton(g,cx,cy,width,height,ls,ls==='on'?'gold':'quiet');cap.setY(cy+d).setColor(lqLabelColor(ls));};
   hit.on('pointerover',()=>paint('hover')).on('pointerout',()=>paint()).on('pointerup',()=>paint('hover'));
@@ -147,7 +161,7 @@ export class CampRestUI {
   return hit;
  }
 
- open(key:string,destination:string){if(this.preBattle)key+=':pre';if(this.visit!==key){this.visit=key;this.page=this.tab=0;if(this.shop)this.shop.mode='buy';this.stock=merchantStockForVisit(key,(this.scene as unknown as {itemTier?:()=>number}).itemTier?.()??0,this.player.growth.build,(this.scene as unknown as {lootChapter?:()=>number}).lootChapter?.()??1);this.buildSection=this.buildOffset=0;this.notice='';this.intro=null;
+ open(key:string,destination:string){if(this.preBattle)key+=':pre';if(this.visit!==key){this.viewingSquads=false;this.squadPages={A:0,B:0};this.visit=key;this.page=this.tab=0;if(this.shop)this.shop.mode='buy';this.stock=merchantStockForVisit(key,(this.scene as unknown as {itemTier?:()=>number}).itemTier?.()??0,this.player.growth.build,(this.scene as unknown as {lootChapter?:()=>number}).lootChapter?.()??1);this.buildSection=this.buildOffset=0;this.notice='';this.intro=null;
    // 行营引子：刚开放的军医 / 军需商人在这里来投（一次休整最多一个），直接切到那一页
    const id=takeMechIntros('camp',1).find(x=>CAMP_INTRO_TAB[x]!==undefined);
    if(id){const m=MECHANICS[id];this.intro={id,tab:CAMP_INTRO_TAB[id]!};this.tab=this.intro.tab;this.page=0;if(id==='medic')setMedicFree(true);
@@ -177,7 +191,7 @@ export class CampRestUI {
  /** 资源行：随军钱币（显示值）· 兵力 · 未加的点；钱袋贴在数字前。 */
  paintCoins(food:number):void{
   const ph=this.pointsHint?.(),tail=ph?(starMapOn()?' · '+pointsLeftText(ph.n)+' ⓘ':' · 属性点 '+ph.n+' 未加 ⓘ'):'';
-  const txt='随军钱币 '+food+' · 兵力 '+this.army.count+tail;if(txt!==this.resources.text)this.resources.setText(txt);
+  const txt=isEnglish()?`Field coins ${food} · Troops ${this.army.count}`+(ph?(starMapOn()?` · Stars: ${ph.n} ⓘ`:` · Points: ${ph.n} ⓘ`):''):'随军钱币 '+food+' · 兵力 '+this.army.count+tail;if(txt!==this.resources.text)this.resources.setText(txt);
   this.resTip.setText(ph?(starMapOn()?'点星：':'加点：')+ph.where:''); /* 2026-11-21：资源行太长、快顶到「下一关」——说明放悬停 */
   if(this.purse&&this.scene.textures.exists('coin_flip')){if(this.purse.texture.key!=='coin_flip')this.purse.setTexture('coin_flip',0).setDisplaySize(22,22);this.purse.setVisible(true).setPosition(this.resources.x+12,this.resources.y+this.resources.height/2);}
  }
@@ -186,7 +200,16 @@ export class CampRestUI {
    if(on){const to={x:t.x+18,w:w-36};if(!this.lineTo){this.tabLine.setX(to.x);this.tabLine.width=to.w;}this.lineTo=to;}});
   // 兵装（总制作人第一章试玩：20 件兵装一件没穿、全程没提示）：有更好的没穿 → 「行囊」小红点；第一次还在下方提示一句
   {const ups=this.gearUpgrades?.()??0;this.bagDot?.setVisible(ups>0);if(ups>0&&!this.notice&&!gearGuideSeen())this.notice='缴获的兵装还没穿上（'+ups+' 件更好）：点右上「行囊」，再点「一键穿戴」';}
+  this.journalLink.setVisible(!this.preBattle && !!this.onReadJournal);
   this.paintCoins(Math.max(0,Math.round(this.army.food-this.coinLag())));this.next.setText(this.preBattle?'出征 · '+this.preBattle:'下一关 · '+this.destination);this.header.setText(this.preBattle?'出征整军':'行营休整');this.detail.setText(this.notice);
+  const intel=this.intelForCamp?.(()=>this.render());
+  this.next.off('pointerup'); this.next.disableInteractive();
+  if(intel) {
+   const destination = isEnglish() ? (this.preBattle?'March to ':'Next: ')+translate(this.preBattle||this.destination) : this.next.text;
+   this.next.setText(destination+' · '+(isEnglish()?translate(intel.name):intel.name)+(intel.toggle?' ⇄':''));
+   if(!this.notice)this.detail.setText(intel.detail);
+   if(intel.toggle)this.next.setInteractive({useHandCursor:true}).on('pointerup',intel.toggle);
+  }
   {const side=D&&(this.tab===2||this.tab===4),l=CampRestUI.STATION_LEFT;this.detail.setX(side?l+(W-40-l)/2:D?600:28).setWordWrapWidth(side?W-40-l-16:D?330:W-56,true);} /* 电脑：顶栏空位（资源行右、「下一关 / 行囊」左），全宽居中会压在资源行上（第六轮的放法） */
   if(this.tab===0)this.renderRecruit();if(this.tab===2)this.renderMarket();if(this.tab===3)this.renderBuild(D?154:229);if(this.tab===4)this.renderMedic();if(this.tab===5)this.renderFormation();
   this.onChanged?.();
@@ -260,18 +283,93 @@ export class CampRestUI {
   this.medicFx=fx;s.events.on('postupdate',fx.run);
  }
  private renderRecruit(){
-  // 只保留“招募”：编组位置沿用默认/既有设定，生命不在此展示。价格随在编兵力递增。
+  if(this.army.squadsEnabled){
+   this.renderSquadControls();
+   if(this.viewingSquads){this.renderSquads();return;}
+  }
   const roles=['持盾护卫 · 近身作战','长枪突刺 · 较远近战','远程弓箭 · 后排支援'];
   INITIAL_TROOPS.forEach((kind,i)=>{const count=this.army.units.filter(a=>a.active&&a.kind===kind).length,{x,y,w,h}=this.card(i);this.plate(x,y,w,h);
    const sheet='shu_'+kind+'_walk_sheet',key=visualTextureKey(this.scene,sheet),sx=x+(D?w/2:58),sy=y+(D?98:80);
    // 圆框胸像（与战地招募卡同款）
    this.body.add(troopBadge(this.scene,kind,sx,sy+(D?0:4),D?52:40,{fixed:true,walkKey:key}).setScrollFactor(0));
    const name=this.text(D?x+w/2:x+112,y+(D?16:20),TROOPS[kind].name,D?22:22).setFontFamily(HEADING_FONT).setColor('#f1ddb5').setShadow(0,1,'#0a0603',3,true,true);if(D)name.setOrigin(.5,0);this.body.add(name);
-   const badge=this.text(x+w-16,y+(D?16:20),'在编 '+count,D?14:15).setOrigin(1,0).setColor('#e4c588').setBackgroundColor('rgba(14,10,6,0.7)').setPadding(8,3);this.body.add(badge);
-   const role=this.text(D?x+w/2:x+112,y+(D?160:56),roles[i],D?14:15).setColor('#c9b38a');if(D)role.setOrigin(.5,0);this.body.add(role);
-   const cost=this.army.recruitCost(kind),poor=this.army.food<cost,bw=D?w-36:w-130;
-   const buy=this.button(D?x+18:x+112,y+h-(D?60:58),poor?'随军钱币不足 · '+cost+' 钱币':'招募 · '+cost+' 钱币',()=>{const ok=this.army.recruit(kind,1);if(ok)this.sound('recruit');this.notice=ok?TROOPS[kind].name+'入队 · 下一名招募价 '+this.army.recruitCost(kind)+' 钱币':'无法招募';this.render();},bw,!poor).setName('camp-recruit-'+kind);this.body.add(buy);
-  });if(!this.notice)this.detail.setText('行营招兵是主要兵源：随军钱币按人招，在编越多越贵（每名在编士兵使招募价 +20%，当前在编 '+this.army.count+' 人）。战斗中的「战斗支援」只免费补一小队。');
+   const badge=this.text(x+w-16,y+(D?(isEnglish()?46:16):20),'在编 '+count,D?14:15).setOrigin(1,0).setColor('#e4c588').setBackgroundColor('rgba(14,10,6,0.7)').setPadding(8,3);this.body.add(badge);
+   const role=this.text(D?x+w/2:x+112,y+(D?151:54),roles[i],D?14:15).setColor('#c9b38a');if(D)role.setOrigin(.5,0);this.body.add(role);
+   const cost=this.army.recruitCost(kind),next=this.army.recruitCost(kind,1),poor=this.army.food<cost,bw=D?w-36:w-130;
+   const quote=this.text(D?x+w/2:x+112,y+(D?175:79),`本次 ${cost} 钱 · 下一名 ${next} 钱`,14)
+    .setColor('#ebd6aa').setOrigin(D ? .5 : 0,0).setName('camp-price-'+kind);
+   if(quote.width>bw)quote.setScale(bw/quote.width);
+   this.body.add(quote);
+   const buy=this.button(D?x+18:x+112,y+h-(D?50:58),poor?'随军钱币不足':'招募',()=>{
+    const ok=this.army.recruit(kind,1);
+    if(ok)this.sound('recruit');
+    const dest=this.army.squadsEnabled?'加入 '+this.army.recruitSquad+'队':'入队';
+    this.notice=ok?TROOPS[kind].name+dest+' · 花费 '+cost+' 钱':'无法招募';
+    this.render();
+   },bw,!poor).setName('camp-recruit-'+kind);this.body.add(buy);
+  });if(!this.notice)this.detail.setText('招兵使用随军钱币。在编人数越多，各兵种的招募价越高。');
+ }
+ private renderSquadControls(){
+  const x=D?40:24,y=D?421:738,w=D?168:130;
+  const rosterLabel=isEnglish()?(this.viewingSquads?'Recruitment':'Squads'):(this.viewingSquads?'返回招兵':'部曲编队');
+  const switchView=this.button(x,y,rosterLabel,()=>{
+   this.viewingSquads=!this.viewingSquads;this.notice='';this.render();
+  },w).setName('camp-squad-roster');
+  this.body.add(switchView);
+  const right=W-x,bw=D?74:66;
+  this.body.add(this.text(right-bw*2-22,y+22,'新兵编入',D?15:16).setOrigin(1,.5));
+  for(const [i,id] of (['A','B'] as const).entries()){
+   const selected=this.army.recruitSquad===id;
+   const hit=this.button(right-(2-i)*bw-(1-i)*8,y,id+'队',()=>{
+    this.army.recruitSquad=id;this.notice='新招募的部曲将编入 '+id+'队';this.render();
+   },bw).setName('camp-recruit-squad-'+id);
+   if(selected)hit.getData('paint')('selected');
+   this.body.add(hit);
+  }
+ }
+ private renderSquads(){
+  const margin=D?40:24,gap=D?18:12,w=(W-margin*2-gap)/2,top=D?158:229;
+  const perPage=D?4:6,rowH=D?40:62;
+  for(const [i,id] of (['A','B'] as const).entries()){
+   const other=id==='A'?'B':'A',x=margin+i*(w+gap);
+   const members=this.army.units.filter(u=>u.active&&u.hp>0&&!u.garrison&&u.squad===id);
+   const pages=Math.max(1,Math.ceil(members.length/perPage));
+   const page=this.squadPages[id]=Math.min(this.squadPages[id],pages-1);
+   const h=44+rowH*perPage+46;
+   this.plate(x,top,w,h);
+   this.body.add(this.text(x+14,top+10,id+'队 · '+members.length+' 人',D?19:20).setFontFamily(HEADING_FONT).setColor('#f3d49a').setName('camp-squad-count-'+id));
+   if(!members.length)this.body.add(this.text(x+w/2,top+85,'暂无部曲',16).setOrigin(.5).setColor('#c5b497'));
+   members.slice(page*perPage,(page+1)*perPage).forEach((unit,index)=>{
+    const y=top+42+index*rowH;
+    this.body.add(this.scene.add.rectangle(x+12,y,w-24,1,0xb79b66,.35).setOrigin(0).setScrollFactor(0));
+    const def=TROOPS[unit.kind],unitName=def.name;
+    const sheet=visualTextureKey(this.scene,def.walkVisual?.texture??def.art+'_walk_sheet');
+    const hasArt=this.scene.textures.exists(sheet)&&this.scene.textures.get(sheet).has('down_0');
+    if(hasArt)this.body.add(this.scene.add.image(x+29,y+rowH/2,sheet,'down_0').setDisplaySize(D?38:44,D?38:44).setScrollFactor(0));
+    const labelX=x+(hasArt?52:14);
+    const hpX=D?x+w*(isEnglish()?.54:.40):labelX;
+    const soldier=this.text(labelX,y+(D?10:5),unitName,16);
+    if(isEnglish()){
+      const nameRoom=(D?hpX:x+w-12)-labelX-6;
+      soldier.setScale(Math.min(1,nameRoom/Math.max(1,soldier.width)));
+    }
+    this.body.add(soldier);
+    const hp=this.text(hpX,y+(D?12:31),'生命 '+Math.ceil(unit.hp)+' / '+Math.ceil(unit.maxHp),13);
+    this.body.add(hp.setColor(unit.hp<unit.maxHp?'#efae8e':'#bfcda6'));
+   const bw=D?92:isEnglish()?58:77,hit=this.button(x+w-bw-12,y+(D?-2:isEnglish()?21:7),isEnglish()?'To '+other:'调入'+other+'队',()=>{
+     if(this.army.assignSquad(unit,other))this.notice=unitName+'已调入 '+other+'队';
+     this.render();
+    },bw,true,D||isEnglish()?32:38).setName('camp-squad-move-'+unit.id);
+    this.body.add(hit);
+   });
+   if(pages>1){
+    const y=top+h-45,bw=D?86:65;
+    this.body.add(this.button(x+12,y,'上一页',()=>{this.squadPages[id]--;this.render();},bw,page>0,32).setName('camp-squad-prev-'+id));
+    this.body.add(this.text(x+w/2,y+22,(page+1)+' / '+pages,14).setOrigin(.5));
+    this.body.add(this.button(x+w-bw-12,y,'下一页',()=>{this.squadPages[id]++;this.render();},bw,page+1<pages,32).setName('camp-squad-next-'+id));
+   }
+  }
+  if(!this.notice)this.detail.setText(isEnglish()?'Choose a destination beside a soldier to transfer them.':'点「调入」可将该士兵调到另一队。');
  }
  /** 军需商人（ui/MerchantShop，与营寨旅商共用）：电脑版左侧立绘，4 件兵装 + 偶尔 1 卷战法；用随军粮，战法学进本局构筑当场生效。 */
  private renderMarket(){
@@ -305,7 +403,7 @@ export class CampRestUI {
  private renderBuild(top:number){
   this.itemTip??=new ItemTooltip(this.scene,DEPTH.overlay+40);
   const g=this.player.growth,x=D?40:24,w=W-(D?80:48),h=D?H-110-top:H-top-210;
-  drawBuildOverview({scene:this.scene,root:this.body,x,y:top+4,w,h,desktop:D,prefix:'camp-build',growth:g,level:this.player.level,weapon:this.player.weapons[0],tokens:wornTokens(g.character),tokenSlots:tokenSlots(),tooltip:this.itemTip,training:this.army.training,respec:this.respecEntry()});
+  drawBuildOverview({scene:this.scene,root:this.body,x,y:top+4,w,h,desktop:D,prefix:'camp-build',temporary:this.temporaryBuildEffects?.(),growth:g,level:this.player.level,weapon:this.player.weapons[0],tokens:wornTokens(g.character),tokenSlots:tokenSlots(),tooltip:this.itemTip,training:this.army.training,respec:this.respecEntry()});
   if(!this.notice)this.detail.setText('鼠标移到任意格子上看完整说明：战法看效果和下一级，流派条看还差几个来源能觉醒。');
  }
 
@@ -327,9 +425,9 @@ export class CampRestUI {
   const c=countRespecPicks(this.player),ch=this.chapterNo,cost=respecPrice(this.player,ch),left=respecLeft(this.player,ch),food=this.army.food;
   const {m,x,y,close}=this.lqModal('camp-respec-dialog',D?640:W-32,D?350:500),w=D?640:W-32,h=D?350:500;
   m.add(this.text(x+28,y+24,'重整构筑',D?24:24).setFontFamily(HEADING_FONT).setColor('#f6dc9a'));
-  const parts=[c.weapon?'本命兵器 '+c.weapon+' 级':'',c.branch?'兵器专职':'',c.over?'专职加深 '+c.over+' 级':'',c.martial?'武艺 '+c.martial+' 级':'',c.tactic?'战法 '+c.tactic+' 级':'',c.manual?'心法 '+c.manual+' 派':''].filter(Boolean);
+  const parts=[c.weapon?'本命兵器 '+c.weapon+' 级':'',c.branch?'兵器专职':'',c.over?'专职加深 '+c.over+' 级':'',c.martial?'武艺 '+c.martial+' 级':'',c.tactic?'战法 '+c.tactic+' 级':'',c.manual?'心法 '+c.manual+' 派':'',c.variants?'核心变式 '+c.variants+' 处':''].filter(Boolean);
   const body='退回初始：'+(parts.length?parts.join('、'):'（暂无三选一选来的强化）')+'，共 '+c.picks+' 次强化。\n'+
-   '保留：武将等级与'+starWord('星图','属性点')+'、兵装信物、随从、军需商人买的战法与心法。\n'+
+   '保留：武将等级与'+starWord('星图','属性点')+'、兵装信物、随从、商购战法与心法。其所属主修仍占位。\n'+
    '退回的 '+c.picks+' 次强化马上在这里一张张重选（三选一，只出永久构筑卡）；选不完的下一关开打时补上，关掉游戏也不会丢。\n\n'+
    '花费：随军钱币 '+cost+'（现有 '+food+'）　·　本章还可重整 '+left+' 次';
   const t=this.text(x+28,y+72,body,D?15:16).setLineSpacing(6).setWordWrapWidth(w-56,true).setColor('#e6d3ad').setName('camp-respec-body');m.add(t);

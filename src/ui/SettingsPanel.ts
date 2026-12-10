@@ -68,10 +68,12 @@ export function buildSettingsPanel(o: SettingsPanelOpts): { setTab: (id: string)
     const reg = <T extends SF>(obj: T): T => { add(obj); items.push(obj); return obj; };
     const rt = (x: number, y: number, v: string, size: number, color: string = LQ.cream, heading = false) => reg(s.add.text(x, y, v, { fontFamily: heading ? HEADING_FONT : FONT, fontSize: size + 'px', color, resolution: 2 }));
     const lines = reg(s.add.graphics());
+    const names = list.map((sp,i) => rt(o.x+22, rowsTop+(i+.5)*rowH, sp.name, 16, '#e8d8b2', true)
+      .setOrigin(0,.5).setName('settings-name-'+sp.key));
+    const sliderLabelWidth = Math.max(0,...names.map((name,i) => list[i].kind==='slider' ? name.width : 0));
     list.forEach((sp, i) => {
       const y = rowsTop + i * rowH + rowH / 2;
       if (i > 0) lines.lineStyle(1, LQ.gold, .18).lineBetween(o.x + 18, y - rowH / 2, o.x + o.w - 18, y - rowH / 2);
-      rt(o.x + 22, y, sp.name, 16, '#e8d8b2', true).setOrigin(0, .5).setName('settings-name-' + sp.key);
       const value = rt(0, 0, sp.get(), 1).setVisible(false).setName('settings-' + sp.key); // 当前取值（读屏 / 测试）
       const note = sp.note ? rt(o.x + 22, y + 15, '', 10, '#9d8f78').setOrigin(0, .5).setName('settings-note-' + sp.key) : null;
       const g = reg(s.add.graphics());
@@ -86,7 +88,8 @@ export function buildSettingsPanel(o: SettingsPanelOpts): { setTab: (id: string)
       for (const dir of [-1, 1]) { const z = reg(s.add.zone(ctrlR - 40, y, 1, 1).setName(`settings-${sp.key}-${dir < 0 ? 'dec' : 'inc'}`)); z.on('pointerdown', () => stepBy(dir)); }
       const row = reg(s.add.zone(o.x + o.w / 2, y, o.w - 24, rowH).setName('settings-row-' + sp.key)); row.setData('padAdjust', (d: number) => stepBy(d));
       if (sp.kind === 'slider') {
-        const tw2 = 210, x0 = ctrlR - 52 - tw2, pct = rt(ctrlR, y, '', 14, '#efd399', true).setOrigin(1, .5);
+        const tw2 = Math.max(50,Math.min(210, ctrlR-52-(o.x+22+sliderLabelWidth+16)));
+        const x0 = ctrlR - 52 - tw2, pct = rt(ctrlR, y, '', 14, '#efd399', true).setOrigin(1, .5);
         paint = () => { const v = Number(sp.get()) / 100; g.clear(); g.fillStyle(0x0e0905, .9).fillRoundedRect(x0, y - 4, tw2, 8, 4).lineStyle(1, LQ.gold, .5).strokeRoundedRect(x0, y - 4, tw2, 8, 4); g.fillStyle(LQ.gold, .95).fillRoundedRect(x0, y - 4, Math.max(8, tw2 * v), 8, 4); g.fillStyle(LQ.lacquer, 1).fillCircle(x0 + tw2 * v, y, 9).lineStyle(2, LQ.goldHi, 1).strokeCircle(x0 + tw2 * v, y, 9); pct.setText(Math.round(v * 100) + '%'); };
         const hit = reg(s.add.zone(x0 + tw2 / 2, y, tw2 + 20, 28).setName('settings-slider-' + sp.key).setInteractive({ useHandCursor: true, draggable: false }));
         // 用命中区的本地坐标（战斗镜头有缩放时 pointer.x 与对象坐标对不上）

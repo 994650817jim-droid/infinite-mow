@@ -4,6 +4,7 @@ import { playSheet } from './SkillFxSheets';
 import type { Enemy } from '../entities/Enemy';
 import type { CampTier } from '../data/campSiege';
 import type { CampOpts } from './CampSiege';
+import { FIELD_PAINT } from '../ui/FieldPaint';
 
 /**
  * 刷兵帐篷的共用部分（规则数值在 data/spawnTents.ts）：
@@ -50,11 +51,23 @@ export function tentBurn(scene: Phaser.Scene, x: number, y: number, sfx?: (k: st
  * 屏外刷兵帐篷的边缘小提示：只给「正在刷兵」的帐篷，暗红小帐 + 细箭头，半透明、不写字（不吵）。最多 3 个。
  */
 export class TentEdgeHints {
-  private readonly g: Phaser.GameObjects.Graphics;
+  private readonly root: Phaser.GameObjects.Container;
+  private readonly hints: Array<{badge: Phaser.GameObjects.Container; arrow: Phaser.GameObjects.Image}> = [];
   readonly stats = { shown: 0 };
-  constructor(private readonly scene: Phaser.Scene) { this.g = scene.add.graphics().setScrollFactor(0).setDepth(DEPTH.hud).setName('tent-edge-hints'); }
+  constructor(private readonly scene: Phaser.Scene) {
+    this.root = scene.add.container(0, 0).setDepth(DEPTH.hud).setName('tent-edge-hints');
+    for (let i = 0; i < 3; i++) {
+      const ring = scene.add.image(0, 0, FIELD_PAINT, 'ring').setDisplaySize(28, 27).setTint(0xdd7758);
+      const tent = scene.add.image(0, 0, 'yellow_props', 2).setOrigin(.5, .6).setDisplaySize(26, 26);
+      const arrow = scene.add.image(0, 0, FIELD_PAINT, 'arrow').setDisplaySize(18, 8);
+      const badge = scene.add.container(0, 0, [ring, tent, arrow]).setAlpha(.88).setVisible(false);
+      this.hints.push({badge, arrow}); this.root.add(badge);
+    }
+    this.root.setScrollFactor(0, 0, true);
+  }
   update(hidden: boolean): void {
-    const g = this.g.clear(); this.stats.shown = 0; if (hidden) return;
+    for (const {badge} of this.hints) badge.setVisible(false);
+    this.stats.shown = 0; if (hidden) return;
     const v = this.scene.cameras.main.worldView, kx = GAME_WIDTH / v.width, ky = GAME_HEIGHT / v.height, cx = GAME_WIDTH / 2, cy = GAME_HEIGHT / 2;
     const top = 100, bottom = GAME_HEIGHT - 100, left = 48, right = GAME_WIDTH - 110;
     const list = tentMarks(this.scene).filter(m => m.awake).map(m => ({ m, sx: (m.x - v.x) * kx, sy: (m.y - v.y) * ky }))
@@ -63,11 +76,11 @@ export class TentEdgeHints {
       const a = Math.atan2(sy - cy, sx - cx), dx = Math.cos(a), dy = Math.sin(a);
       const t = Math.min(dx > 0 ? (right - cx) / dx : dx < 0 ? (left - cx) / dx : Infinity, dy > 0 ? (bottom - cy) / dy : dy < 0 ? (top - cy) / dy : Infinity);
       let x = cx + dx * t; const y = cy + dy * t; if (x < 250 && y < 260) x = 250;
-      g.fillStyle(0x1a0e08, .45).fillCircle(x, y, 13).lineStyle(1, 0xd2452e, .7).strokeCircle(x, y, 13);
-      g.fillStyle(0xb3261a, .85).fillTriangle(x, y - 8, x - 7, y + 5, x + 7, y + 5);
-      g.fillStyle(0xd2452e, .8).fillTriangle(x + dx * 20, y + dy * 20, x + dx * 14 + dy * 5, y + dy * 14 - dx * 5, x + dx * 14 - dy * 5, y + dy * 14 + dx * 5);
+      const {badge, arrow} = this.hints[this.stats.shown];
+      badge.setPosition(x, y).setVisible(true);
+      arrow.setPosition(dx * 18, dy * 18).setRotation(a);
       this.stats.shown++;
     }
   }
-  destroy(): void { this.g.destroy(); }
+  destroy(): void { this.root.destroy(); this.hints.length = 0; }
 }

@@ -1,4 +1,6 @@
 import Phaser from 'phaser';
+import { isEnglish, translate } from '../i18n/language';
+import { cjkTokens } from './CjkWrap';
 
 /**
  * 升级三选一卡面说明（2026-11-19 用户「关于技能3选一描述需要检查优化一下」）：数字自动高亮（+15%、−10%、20 秒、×4、6 名…），
@@ -7,7 +9,7 @@ import Phaser from 'phaser';
  */
 export interface RichStyle { maxW: number; size: number; lineSpacing: number; family: string; color: string; hi: string; stroke: string; strokeW: number; align: 'center' | 'left' }
 /** 要高亮的数字片段：可带正负号 / 乘号 / 箭头前后的数，后面跟单位（% 秒 名 人 次 支 把 柄 道 层 个 势 级 生命）。 */
-const NUM = /([+\-−×]?\s?\d+(?:\.\d+)?(?:\s?[→~～/]\s?\d+(?:\.\d+)?)*\s?(?:%|秒|名|人|次|支|把|柄|道|层|个|势|级)?)/g;
+const NUM = /([+\-−×]?\s?\d+(?:\.\d+)?(?:\s?[→~～/]\s?\d+(?:\.\d+)?)*\s?(?:%|ms\b|s\b|st\b|nd\b|rd\b|th\b|秒|名|人|次|支|把|柄|道|层|个|势|级)?)/g;
 const NO_HEAD = '，。、；：！？）」』%·…—';
 
 /** 一段段：[文字, 是否高亮]。 */
@@ -25,11 +27,11 @@ export function layoutRich(scene: Phaser.Scene, root: Phaser.GameObjects.Contain
   const probe = mk('', false), width = (s: string): number => { probe.setText(s); return probe.width - st.strokeW; };
   // 断行：逐字累加，超宽就断；高亮的数字段不拆开（整段挪到下一行），标点不放行首
   const lines: Array<Array<[string, boolean]>> = [];
-  for (const para of text.split('\n')) {
+  for (const para of translate(text).split('\n')) {
     let line: Array<[string, boolean]> = [], plain = '';
     const push = (): void => { lines.push(line); line = []; plain = ''; };
     for (const [seg, hi] of richRuns(para)) {
-      const units = hi ? [seg] : [...seg];
+      const units = hi ? [seg] : isEnglish() ? cjkTokens(seg) : [...seg];
       for (const u of units) {
         if (plain && width(plain + u) > st.maxW && !NO_HEAD.includes(u[0])) push();
         if (!plain && u === ' ') continue;

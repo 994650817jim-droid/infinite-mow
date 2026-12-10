@@ -75,7 +75,7 @@ export class ZhaoyunPassiveFx {
       for (let k = 0; k < n; k++) {
         const g = this.ghostPool.pop() ?? this.scene.add.image(0, 0, body.texture.key);
         g.setActive(true).setVisible(true).setTexture(body.texture.key, body.frame.name).setOrigin(body.originX, body.originY)
-          .setDisplaySize(body.displayWidth, body.displayHeight).setFlipX(body.flipX).setTintFill(G.tint)
+          .setDisplaySize(body.displayWidth, body.displayHeight).setFlipX(body.flipX).setTint(G.tint)
           .setPosition(body.x - Math.cos(angle) * G.gap * (k + 1), body.y - Math.sin(angle) * G.gap * (k + 1)).setDepth(body.depth - .001 - k * .001).setName('zhaoyun-ghost');
         const alpha = G.alpha * (1 - k / (n + 1));
         g.setAlpha(alpha); this.ghosts.push({ g, t0: now + k * 30, alpha }); this.stats.ghosts++;

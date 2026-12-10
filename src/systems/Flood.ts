@@ -55,7 +55,7 @@ export class Flood {
     // 河岸：右侧下游的断旗浮木只是装饰
     if (v2) { this.img(a.right - 60, a.top + 160, PROPS, 3, 200, 200); this.img(a.left + 80, a.bottom - 120, PROPS, 5, 150, 150); }
     // 水面：有洪水序列帧用第 3 行（漫场水面），没有用江岸地面染浑黄水色过渡
-    const wKey = sc.textures.exists(FX) ? FX : sc.textures.exists('ground_v2_jiang') ? 'ground_v2_jiang' : '__WHITE';
+    const wKey = sc.textures.exists(FX) ? FX : sc.textures.exists('terrain_water') ? 'terrain_water' : sc.textures.exists('ground_v2_jiang') ? 'ground_v2_jiang' : 'ground_overhaul_huangjin';
     this.water = sc.add.tileSprite(a.left, a.top, 1, a.bottom - a.top, wKey, wKey === FX ? 12 : undefined).setOrigin(0, 0).setDepth(DEPTH.ground + 2).setAlpha(0).setVisible(false);
     if (wKey !== FX) this.water.setTint(0x8a7a52);
     this.objects.push(this.water);
@@ -68,7 +68,7 @@ export class Flood {
   private banks: Phaser.GameObjects.TileSprite[] = [];
   private buildBanks() {
     const sc = this.h.scene, a = FLOOD.arena, T = 1400, B = 40;
-    const wKey = sc.textures.exists('terrain_water') ? 'terrain_water' : sc.textures.exists('ground_v2_jiang') ? 'ground_v2_jiang' : '__WHITE', bKey = sc.textures.exists('ground_v2_jiang') ? 'ground_v2_jiang' : '__WHITE';
+    const wKey = sc.textures.exists('terrain_water') ? 'terrain_water' : sc.textures.exists('ground_v2_jiang') ? 'ground_v2_jiang' : 'ground_overhaul_huangjin', bKey = sc.textures.exists('ground_v2_jiang') ? 'ground_v2_jiang' : 'ground_overhaul_huangjin';
     const rects = [[a.left - T, a.top - T, T, a.bottom - a.top + 2 * T], [a.right, a.top - T, T, a.bottom - a.top + 2 * T], [a.left, a.top - T, a.right - a.left, T], [a.left, a.bottom, a.right - a.left, T]];
     for (const [x, y, w, hh] of rects) { const ts = sc.add.tileSprite(x, y, w, hh, wKey).setOrigin(0, 0).setDepth(DEPTH.ground + 2).setName('flood-river'); if (wKey !== 'terrain_water') ts.setTint(0x6f7f74); this.banks.push(ts); this.objects.push(ts); }
     // 泥岸：沿场地边一圈（压在水面之上，像岸线）

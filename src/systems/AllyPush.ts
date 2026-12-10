@@ -43,7 +43,7 @@ export interface PushHost {
   /** 新小队从哪冒出来（不给 = 镜头下沿外）。 */
   origin?: () => { x: number; y: number } | null;
 }
-interface Soldier { sp: Phaser.GameObjects.Sprite; shadow: Phaser.GameObjects.Ellipse; x: number; y: number; ox: number; oy: number; hp: number; sheet: string; dir: string; walk: number; nextHit: number; lunge: number; dead: number }
+interface Soldier { sp: Phaser.GameObjects.Sprite; shadow: Phaser.GameObjects.Image; x: number; y: number; ox: number; oy: number; hp: number; sheet: string; dir: string; walk: number; nextHit: number; lunge: number; dead: number }
 /** escort：援军小队（兵阵 4 势「援军」，没有营寨目标）——跟在主将身边打最近的敌兵，到点散去。 */
 export interface Squad { id: number; from: { x: number; y: number }; target: Enemy | null; life: number; members: Soldier[]; done: number; escort?: { until: number } }
 
@@ -81,6 +81,7 @@ export class AllyPush {
     sq.escort = { until: this.h.now() + lifeMs }; return sq;
   }
   /** 在指定地点冒出 n 名助战兵（合击「十面埋伏」伏兵、「铁骑冲阵」骑卒、觉醒「铁壁军阵」），lifeMs 后散去。 */
+  get escortAvailable(): boolean { return this.alive < this.c.cap; }
   spawnEscortAt(x: number, y: number, n: number, lifeMs: number): Squad | null {
     const free = this.c.cap - this.alive; if (free <= 0) return null;
     const sq = this.spawnAt(x, y, Math.min(n, free), null); sq.escort = { until: this.h.now() + lifeMs }; return sq;
@@ -98,7 +99,7 @@ export class AllyPush {
       const sheet = this.c.sheets[i % this.c.sheets.length], key = visualTextureKey(this.h.scene, sheet);
       const fh = this.h.scene.textures.getFrame(key, 'up_0')?.height || 96;
       const sp = this.h.scene.add.sprite(fx + ox, fy + oy, key, this.h.scene.textures.get(key).has('up_0') ? 'up_0' : 0).setOrigin(.5, .86).setScale(64 / fh).setName('ally-push-soldier');
-      const shadow = this.h.scene.add.ellipse(fx + ox, fy + oy + 2, 26, 9, 0x000000, .28).setDepth(actorDepth(fy + oy) - .01);
+      const shadow = this.h.scene.add.image(fx + ox, fy + oy + 2, 'shadow').setDisplaySize(26, 9).setAlpha(.28).setDepth(actorDepth(fy + oy) - .01);
       sq.members.push({ sp, shadow, x: fx + ox, y: fy + oy, ox, oy, hp: this.c.hp, sheet: key, dir: 'up', walk: 0, nextHit: 0, lunge: 0, dead: 0 });
     }
     this.squads.push(sq); this.stats.spawned += n; return sq;

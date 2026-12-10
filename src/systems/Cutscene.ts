@@ -1,3 +1,4 @@
+import { FIELD_PAINT } from '../ui/FieldPaint';
 import Phaser from 'phaser';
 import { DEPTH, GAME_HEIGHT, GAME_WIDTH, HEADING_FONT, actorDepth } from '../config';
 import { SKILL_FX } from './SkillFxSheets';
@@ -68,8 +69,8 @@ export class Cutscene {
   private ct = 0; private realNow = 0; private idx = 0; private blocker: Task | null = null; private tasks: Task[] = [];
   private actors = new Map<string, Actor>(); private hitstopUntil = 0; private slowUntil = 0; private slowScale = 1;
   private hidden: Phaser.GameObjects.GameObject[] = []; private overlays: Phaser.GameObjects.GameObject[] = [];
-  private bars: [Phaser.GameObjects.Rectangle, Phaser.GameObjects.Rectangle]; private barK = 0; private barTo = 0; private barMs = 400;
-  private veil: Phaser.GameObjects.Rectangle; private flashR: Phaser.GameObjects.Rectangle; private subtitle: Phaser.GameObjects.Text; private skipBtn: Phaser.GameObjects.Text;
+  private bars: [Phaser.GameObjects.Image, Phaser.GameObjects.Image]; private barK = 0; private barTo = 0; private barMs = 400;
+  private veil: Phaser.GameObjects.Image; private flashR: Phaser.GameObjects.Image; private subtitle: Phaser.GameObjects.Text; private skipBtn: Phaser.GameObjects.Text;
   private subUntil = 0; private flashAt = -1; private flashMs = 0; private flashA = 0;
   private readonly cam: Phaser.Cameras.Scene2D.Camera;
   /** 相机本来的缩放（高清渲染 RENDER_SCALE，原点在左上角，见 main.ts）；脚本里的 zoom 都相对它（1 = 平时）。 */
@@ -84,10 +85,10 @@ export class Cutscene {
     // HUD 藏起（屏幕坐标的东西），结束后原样恢复
     for (const o of s.children.list) { const g = o as unknown as { scrollFactorX?: number; visible?: boolean; setVisible?: (v: boolean) => void }; if (g.scrollFactorX === 0 && g.visible && g.setVisible) { g.setVisible(false); this.hidden.push(o); } }
     const D = DEPTH.hud + 60, W = GAME_WIDTH, H = GAME_HEIGHT;
-    const bar = (): Phaser.GameObjects.Rectangle => s.add.rectangle(W / 2, 0, W * 3, H * .13, 0x000000, 1).setScrollFactor(0).setDepth(D).setName('cutscene-bar');
+    const bar = (): Phaser.GameObjects.Image => s.add.image(W / 2, 0, 'ink_paper').setTint(0x110c08).setScrollFactor(0).setDepth(D).setName('cutscene-bar');
     this.bars = [bar(), bar()];
-    this.veil = s.add.rectangle(W / 2, H / 2, W * 3, H * 3, 0x000000, 0).setScrollFactor(0).setDepth(D - 1).setName('cutscene-veil');
-    this.flashR = s.add.rectangle(W / 2, H / 2, W * 3, H * 3, 0xffffff, 0).setScrollFactor(0).setDepth(D - 2).setBlendMode(Phaser.BlendModes.ADD).setName('cutscene-flash');
+    this.veil = s.add.image(W / 2, H / 2, 'ink_paper').setTint(0x050302).setAlpha(0).setScrollFactor(0).setDepth(D - 1).setName('cutscene-veil');
+    this.flashR = s.add.image(W / 2, H / 2, FIELD_PAINT, 'slash').setAlpha(0).setScrollFactor(0).setDepth(D - 2).setBlendMode(Phaser.BlendModes.ADD).setName('cutscene-flash');
     this.subtitle = s.add.text(W / 2, H - H * .065, '', { fontFamily: HEADING_FONT, fontSize: '22px', color: '#f4e6c4', stroke: '#000000', strokeThickness: 4, resolution: 2 }).setOrigin(.5).setScrollFactor(0).setDepth(D + 1).setName('cutscene-subtitle');
     this.skipBtn = s.add.text(W - 18, H - H * .065, '跳过 ›', { fontFamily: HEADING_FONT, fontSize: '18px', color: '#cdbb92', stroke: '#000000', strokeThickness: 3, resolution: 2 }).setOrigin(1, .5).setScrollFactor(0).setDepth(D + 1).setName('cutscene-skip').setInteractive({ useHandCursor: true });
     this.skipBtn.on('pointerdown', () => this.skip());
@@ -127,7 +128,9 @@ export class Cutscene {
     const z = this.z, W = GAME_WIDTH, H = GAME_HEIGHT, cx = W / 2, cy = H / 2, at = (o: Phaser.GameObjects.Components.Transform, sx: number, sy: number): void => { o.setPosition(sx / z, sy / z); o.setScale(1 / z); };
     const bh = H * .13, k = this.barK;
     at(this.bars[0], cx, -bh / 2 + bh * k); at(this.bars[1], cx, H + bh / 2 - bh * k);
-    at(this.veil, cx, cy); at(this.flashR, cx, cy);
+    for (const bar of this.bars) bar.setDisplaySize(W * 3 / z, bh / z);
+    this.veil.setPosition(cx / z, cy / z).setDisplaySize(W * 3 / z, H * 3 / z);
+    this.flashR.setPosition(cx / z, cy / z).setDisplaySize(W * .5 / z, H * .26 / z);
     at(this.subtitle, cx, H - bh * .5 * k - (1 - k) * 40); at(this.skipBtn, W - 18, H - bh * .5);
     this.skipBtn.setAlpha(Math.max(.35, k));
   }
@@ -151,7 +154,7 @@ export class Cutscene {
     const s = this.h.scene;
     switch (st.t) {
       case 'letterbox': this.barTo = st.on ? 1 : 0; this.barMs = st.ms ?? 400; if (!st.on) this.subtitle.setText(''); return this.timed(st.ms ?? 400, () => {}, true);
-      case 'fade': { const a0 = this.veil.alpha; this.veil.setFillStyle(st.color ?? 0, 1); return this.timed(st.ms, k => this.veil.setAlpha(a0 + (st.to - a0) * k), true); }
+      case 'fade': { const a0 = this.veil.alpha; this.veil.setTint(st.color ?? 0); return this.timed(st.ms, k => this.veil.setAlpha(a0 + (st.to - a0) * k), true); }
       case 'wait': return this.timed(st.ms, () => {});
       case 'cam': {
         const c0 = this.center(), z0 = this.z, to = st.to ? this.pos(st.to) : c0, z1 = st.zoom ?? z0;
@@ -160,7 +163,7 @@ export class Cutscene {
       case 'shake': this.cam.shake(st.ms, st.k); return this.timed(st.ms, () => {}, true);
       case 'slow': this.slowScale = st.scale; this.slowUntil = this.realNow + st.ms; return this.timed(st.ms, () => {}, true);
       case 'hitstop': this.hitstopUntil = this.realNow + st.ms; return this.timed(st.ms, () => {}, true);
-      case 'flash': this.flashR.setFillStyle(st.color, 1); this.flashAt = this.realNow; this.flashMs = st.ms; this.flashA = st.alpha ?? .6; return this.timed(st.ms, () => {}, true);
+      case 'flash': this.flashR.setTint(st.color); this.flashAt = this.realNow; this.flashMs = st.ms; this.flashA = st.alpha ?? .6; return this.timed(st.ms, () => {}, true);
       case 'actor': { const p = this.pos(st.at), a: Actor = { id: st.id, x: p.x, y: p.y, dir: st.face ?? 'down', pose: 'idle', poseAt: this.ct, fps: 10, spec: st.spec }; this.make(a); this.actors.set(st.id, a); return null; }
       case 'bind': {
         const o = this.h.anchors[st.anchor] as Img | undefined; if (!o || !('setFrame' in o)) return null;

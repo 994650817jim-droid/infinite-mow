@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { actorDepth, DEPTH } from '../config';
 import { worldText } from '../world/WorldUI';
+import { FIELD_PAINT } from '../ui/FieldPaint';
 import type { Player } from '../entities/Player';
 import type { EnemyKind } from '../types';
 
@@ -28,7 +29,7 @@ export interface BreakoutHost {
 export class Breakout {
   bossCalled = false; exited = false;
   private gateBox: { left: number; right: number; top: number; bottom: number } | null = null;
-  private passed = 0; private objects: Phaser.GameObjects.GameObject[] = []; private exitG?: Phaser.GameObjects.Graphics; private label?: Phaser.GameObjects.Text;
+  private passed = 0; private objects: Phaser.GameObjects.GameObject[] = []; private exitMark: Phaser.GameObjects.Image; private label?: Phaser.GameObjects.Text;
   constructor(private readonly h: BreakoutHost) {
     const a = BREAKOUT.arena, E = BREAKOUT.exit, sc = h.scene, v2 = sc.textures.exists(PROPS);
     this.gateBox = { left: -160, right: 160, top: E.y + 40, bottom: E.y + 90 };
@@ -42,7 +43,8 @@ export class Breakout {
     this.img(0, E.y + 60, v2 ? PROPS : 'sishui_props_refined', v2 ? 4 : 0, 360);
     for (let y = a.bottom - 200; y > a.top + 400; y -= 420) for (const s of [-1, 1]) this.img(s * (a.right - 30), y, v2 ? PROPS : 'yellow_props', v2 ? 7 : 4, v2 ? 120 : 80);
     this.buildWalls();
-    this.exitG = sc.add.graphics().setDepth(DEPTH.ground + 3); this.objects.push(this.exitG);
+    this.exitMark = sc.add.image(E.x, E.y, FIELD_PAINT, 'ring').setDisplaySize(E.radius * 2, E.radius * 1.2)
+      .setDepth(DEPTH.ground + 3).setAlpha(.9); this.objects.push(this.exitMark);
     this.label = worldText(sc, E.x, E.y - E.radius - 40, '', 16, '#ffe1a0').setOrigin(.5).setStroke('#1a120b', 4).setDepth(36); this.objects.push(this.label);
   }
   /**
@@ -75,8 +77,8 @@ export class Breakout {
     while (this.passed < BREAKOUT.checkpoints.length && p.y < BREAKOUT.checkpoints[this.passed]) { this.passed++; this.h.banner(this.passed < BREAKOUT.checkpoints.length ? `已突破第 ${this.passed} 道围` : '出口就在前方！', false, `距出口 ${this.distance} 步 · 剩 ${Math.ceil(this.timeLeft)} 秒`); }
     if (!this.bossCalled && p.y < BREAKOUT.bossTriggerY) { this.bossCalled = true; this.h.banner('吕蒙截道！', true, '击败吕蒙，撤开拒马，冲出麦城'); this.h.spawnBoss(); }
     if (this.gateBox && this.h.bossDown()) { const i = this.h.footprints.indexOf(this.gateBox); if (i >= 0) this.h.footprints.splice(i, 1); this.gateBox = null; this.h.banner('拒马已撤', false, '冲进出口！'); }
-    const g = this.exitG!.clear(), open = this.gateOpen;
-    g.fillStyle(open ? 0x8fe0b4 : 0xd8b07a, .14).fillEllipse(E.x, E.y, E.radius * 2, E.radius * 1.2).lineStyle(3, open ? 0x8fe0b4 : 0xd65a3f, .9).strokeEllipse(E.x, E.y, E.radius * 2, E.radius * 1.2);
+    const open = this.gateOpen;
+    this.exitMark.setTint(open ? 0x8fe0b4 : 0xe7815a);
     this.label?.setText(open ? '出口 · 冲出麦城' : '出口 · 拒马封路');
     if (open && !this.exited && Math.hypot(p.x - E.x, p.y - E.y) <= E.radius) this.exited = true;
   }

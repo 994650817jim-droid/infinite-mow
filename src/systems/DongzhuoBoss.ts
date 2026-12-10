@@ -5,7 +5,7 @@ import { DEPTH } from '../config';
 import type {Enemy} from '../entities/Enemy';
 import type {Player} from '../entities/Player';
 import type {Legion} from './Legion';
-import {warnCircle} from '../ui/Telegraph';
+import { fieldPaintFor } from '../ui/FieldPaint';
 import {DONGZHUO_BOSS as D} from '../data/dongzhuo';
 import {troopArtReady} from './TroopArt';
 
@@ -82,8 +82,14 @@ export class DongzhuoBoss {
     if (now >= this.nextRaid) { this.nextRaid = now + D.raidEvery * 1000; this.h.raid(now); this.fx('raid', this.boss.x, this.boss.y, 280); }
     for (const f of [...this.fires]) {
       f.g.clear();
-      if (now < f.warnUntil) { f.g.setPosition(f.x, f.y).setScale(1, FIRE_DEPTH_SCALE); warnCircle(f.g, 0, 0, D.fireRadius, 1 - (f.warnUntil - now) / D.fireWarnMs, 0xd2573a, 0xf2c27a, false, now, 'fire'); continue; }
-      if (!f.lit) { f.g.setPosition(0, 0).setScale(1); f.lit = true; this.fx('ignite', f.x, f.y, D.fireRadius * 3); }
+      if (now < f.warnUntil) {
+        const progress = 1 - (f.warnUntil - now) / D.fireWarnMs;
+        const paint = fieldPaintFor(f.g);
+        paint.stamp('ring', f.x, f.y, D.fireRadius * 2, D.fireRadius * 2 * FIRE_DEPTH_SCALE, 0, .58 + .36 * progress, 0xffa878);
+        paint.stamp('fire', f.x, f.y, D.fireRadius * .65, D.fireRadius * .6, 0, .46 + .4 * progress);
+        continue;
+      }
+      if (!f.lit) { f.lit = true; this.fx('ignite', f.x, f.y, D.fireRadius * 3); }
       if (now >= f.burnUntil) { f.g.destroy(); for (const im of f.flames ?? []) im.destroy(); this.fires.splice(this.fires.indexOf(f), 1); continue; }
       // 燃烧：用现成的地火序列帧（ground_fire，3 簇小火错开帧），代替原来程序画的橙色实心椭圆（用户「首领的攻击特效也需要兼容适应」）
       if (this.h.scene.textures.exists('ground_fire')) {
@@ -92,7 +98,7 @@ export class DongzhuoBoss {
         f.flames.forEach((im, i) => im.setFrame((Math.floor(now / 110) + i * 3) % 8).setAlpha(.9 * fade));
       } else {
         const flick = .55 + .2 * Math.sin(now / 60 + f.x);
-        f.g.fillStyle(0xd2462a, flick * .55).fillEllipse(f.x, f.y, D.fireRadius * 2, D.fireRadius * 1.2).fillStyle(0xffb347, flick * .6).fillEllipse(f.x, f.y - 6, D.fireRadius * 1.2, D.fireRadius * .7);
+        fieldPaintFor(f.g).stamp('fire', f.x, f.y, D.fireRadius * 2, D.fireRadius * 2 * FIRE_DEPTH_SCALE, 0, flick);
       }
       if (now >= f.tickAt) {
         f.tickAt = now + D.fireTickMs;

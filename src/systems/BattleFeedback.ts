@@ -1,3 +1,5 @@
+import type {StrikeContact} from './StrikeContact';
+import {fieldPaintFor} from '../ui/FieldPaint';
 import Phaser from 'phaser';
 import type { Enemy } from '../entities/Enemy';
 import { DEPTH } from '../config';
@@ -13,6 +15,38 @@ export class BattleFeedback {
   private readonly impacts: Array<{x:number;y:number;angle:number;until:number;color:number}> = [];
   private readonly hitSprites:Array<{image:Phaser.GameObjects.Image;start:number;until:number}>=[];
   private readonly sparks: Spark[] = [];
+  private readonly lights:Array<{image:Phaser.GameObjects.Image;target:Enemy;life:number;until:number}>=[];
+  /** Translucent light preserves the armor and the current animation frame underneath. */
+  light(enemy:Enemy,now:number):void {
+    if(!this.scene.cameras.main.worldView.contains(enemy.x,enemy.y))return;
+    let light=this.lights.find(l=>l.until<=now);
+    if(!light){
+      if(this.lights.length>=6)return;
+      light={image:this.scene.add.image(0,0,enemy.sprite.texture.key).setName('strike-light'),target:enemy,life:0,until:0};
+      this.lights.push(light);
+    }
+    light.target=enemy;light.life=enemy.spawnId;light.until=now+55;
+    this.drawLight(light,now);
+  }
+  private drawLight(l:typeof this.lights[number],now:number):void {
+    const sp=l.target.sprite;
+    if(now>=l.until || !l.target.active || l.life!==l.target.spawnId || !sp.visible){
+      l.image.setVisible(false);l.until=0;return;
+    }
+    l.image.setTexture(sp.texture.key,sp.frame.name).setPosition(sp.x,sp.y).setOrigin(sp.originX,sp.originY)
+      .setScale(sp.scaleX,sp.scaleY).setFlip(sp.flipX,sp.flipY).setRotation(sp.rotation).setDepth(sp.depth+.01)
+      .setTintFill(0xfff4d7).setAlpha(.40*Math.min(1,(l.until-now)/32)).setVisible(true);
+  }
+  /** x/y is already the height of the weapon; never apply the legacy foot offset here. */
+  contact(c:StrikeContact,now:number,guard:boolean,crit:boolean,boss:boolean):void {
+    if(!this.scene.cameras.main.worldView.contains(c.x,c.y))return;
+    const a=Math.atan2(c.dy,c.dx);
+    const trail=guard?'fx_drag_sparks':c.kind==='archer'?'refined_impact':'fx_strike_glint';
+    const key=this.scene.textures.exists(trail)?trail:'refined_impact';
+    const size=guard?31:crit?45:boss?34:c.kind==='archer'?20:c.kind==='spear'?29:25;
+    this.spark(key,c.x,c.y,size,a,now,guard?140:crit?150:105,key!=='refined_impact',
+      guard?0xffda98:crit?0xffd07c:undefined);
+  }
   /** 统计（测试用）：放出的火花数、因上限丢弃的数 */
   readonly sparkStats = { shown: 0, dropped: 0 };
   private readonly impactGfx: Phaser.GameObjects.Graphics;
@@ -51,7 +85,7 @@ export class BattleFeedback {
   /** 当前可见火花数（测试用） */
   liveSparks(now:number):number{return this.sparks.filter(s=>s.until>now).length;}
   attack(enemy: Enemy, angle: number, now: number, duration = 230): void {
-    if (!enemy.def.walkVisual || !enemy.walkSheet) return;
+    if (!enemy.def.walkVisual || !enemy.walkSheet || enemy.hasPaintedStrike(now)) return;
     enemy.holdAttackPose(now, angle, duration);
     const slot = this.acquire(); if (!slot) return;
     slot.enemy = enemy; slot.spawnId = enemy.spawnId; slot.start = now; slot.duration = duration;
@@ -68,17 +102,15 @@ export class BattleFeedback {
       .setPosition(enemy.x, enemy.y).setScale(enemy.sprite.scaleX, enemy.sprite.scaleY).setRotation(0).setAlpha(.85).setVisible(true);
   }
   update(now: number, resultDeltaMs = 0): void {
+    for(const l of this.lights)if(l.until)this.drawLight(l,now);
     for(const sp of this.sparks){if(now>=sp.until){if(sp.image.visible)sp.image.setVisible(false);continue;}const t=(now-sp.start)/(sp.until-sp.start);sp.image.setFrame(Math.min(sp.frames-1,Math.floor(t*sp.frames)));}
     for(const slot of this.hitSprites){if(now>=slot.until){slot.image.setVisible(false);continue;}slot.image.setFrame(Math.min(5,Math.floor((now-slot.start)/30)));}
     this.impactGfx.clear();
     for(let i=this.impacts.length-1;i>=0;i--) {
       const p=this.impacts[i],t=(p.until-now)/130;
       if(t<=0){this.impacts.splice(i,1);continue;}
-      this.impactGfx.fillStyle(p.color,t).fillRect(p.x-2,p.y-2,4,4);
-      for(let ray=0;ray<3;ray++) {
-        const a=p.angle+(ray-1)*.9,reach=5+(1-t)*9;
-        this.impactGfx.lineStyle(2,p.color,t*.8).lineBetween(p.x+Math.cos(a)*reach,p.y+Math.sin(a)*reach,p.x+Math.cos(a)*(reach+3),p.y+Math.sin(a)*(reach+3));
-      }
+      const size=13+(1-t)*12;
+      fieldPaintFor(this.impactGfx).stamp('impact',p.x,p.y,size,size*.88,p.angle,t,p.color);
     }
     for (const slot of this.slots) {
       if (!slot.active) continue;
@@ -91,7 +123,7 @@ export class BattleFeedback {
       else this.draw(slot, now);
     }
   }
-  clearAttacks(): void { for(const sp of this.sparks){sp.until=0;sp.image.setVisible(false);} for(const s of this.hitSprites){s.until=0;s.image.setVisible(false);}this.impacts.length=0;this.impactGfx.clear(); for (const slot of this.slots) if (!slot.death) this.release(slot); }
+  clearAttacks(): void { for(const l of this.lights){l.until=0;l.image.setVisible(false);} for(const sp of this.sparks){sp.until=0;sp.image.setVisible(false);} for(const s of this.hitSprites){s.until=0;s.image.setVisible(false);}this.impacts.length=0;this.impactGfx.clear(); for (const slot of this.slots) if (!slot.death) this.release(slot); }
   private acquire(priority = false): Slot | undefined {
     let slot = this.slots.find(s => !s.active);
     if (!slot && this.slots.length < 24) {

@@ -1,3 +1,4 @@
+import type {VariantHitContext} from '../systems/SchoolVariantCombat';
 import { setStoryFlag } from '../systems/Story';
 import Phaser from 'phaser';
 import { GameScene } from './GameScene';
@@ -97,10 +98,10 @@ export function shuGameSceneClass(Base: typeof GameScene) {
       if (this.over) show(); else this.time.delayedCall(60, show);
     }
     /** 刷兵：山道只从前后来；成都按攻城分段。 */
-    protected spawnAroundPlayer(kind: EnemyKind, force = false): Enemy | null {
-      if (this.pass) { const p = this.pass.spawnPoint(); return this.spawnEnemy(kind, p.x, p.y, undefined, force); }
-      if (this.mid) { const p = this.mid.spawnPoint(kind); return p ? this.spawnEnemy(kind, p.x, p.y, undefined, force) : null; }
-      return super.spawnAroundPlayer(kind, force);
+    protected spawnAroundPlayer(kind: EnemyKind, force = false, fieldWave = false): Enemy | null {
+      if (this.pass) { const p = this.pass.spawnPoint(); return this.spawnRegularAt(kind, p.x, p.y, force, fieldWave); }
+      if (this.mid) { const p = this.mid.spawnPoint(kind); return p ? this.spawnRegularAt(kind, p.x, p.y, force, fieldWave) : null; }
+      return super.spawnAroundPlayer(kind, force, fieldWave);
     }
     protected customEnemyStep(enemy: Enemy, dt: number, now: number, target: { x: number; y: number }) {
       if (this.mid?.steer(enemy, dt)) return true;
@@ -132,9 +133,9 @@ export function shuGameSceneClass(Base: typeof GameScene) {
       }
       super.checkEnd();
     }
-    protected hitEnemy(enemy: Enemy, raw: number, now: number, source: 'melee' | 'arrow' | 'fire' = 'melee', ally = false, weaponHit = true) {
+    protected hitEnemy(enemy: Enemy, raw: number, now: number, source: 'melee' | 'arrow' | 'fire' = 'melee', ally = false, weaponHit=true,...context:VariantHitContext) {
       if (enemy === this.boss && this.mid) raw *= this.mid.bossDamageMul(); if (this.mid) raw *= this.mid.outgoingMul(); // 城内武库已占：我军伤害 +8%
-      return super.hitEnemy(enemy, raw, now, source, ally, weaponHit);
+      return super.hitEnemy(enemy, raw, now, source, ally, weaponHit,...context);
     }
     protected killEnemy(enemy: Enemy) { this.mid?.onKilled(enemy); super.killEnemy(enemy); }
     update(time: number, delta: number) {

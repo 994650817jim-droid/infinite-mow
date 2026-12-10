@@ -227,7 +227,7 @@ export class BossMoveset extends ArcBossV2<string> {
     // 'walk' 画面：冲锋时自己出奔跑帧（按跑过的距离），否则一帧十来像素被通用步态当成击退、整段定格平移
     if (this.mode === 'walk') { b.externalWalk = true; b.attackUntil = 0; b.driveRun(d.ax * sp * dt, d.ay * sp * dt, MOVESET_WALK.dashStride); }
     this.state = 'attack'; this.pose((Math.abs(d.ax) > Math.abs(d.ay) ? (d.ax < 0 ? 1 : 2) : d.ay < 0 ? 3 : 0) * 4 + Math.floor(now / 70) % 4, now);
-    if (!d.hitPlayer && p.alive && Math.hypot(p.x - b.x, p.y - b.y) < 44 + p.radius) { d.hitPlayer = true; p.takeDamage(b.def.damage * m.dmg * this.dmgMul, now); this.metrics.playerHits++; }
+    if (!d.hitPlayer && p.alive && Math.hypot(p.x - b.x, p.y - b.y) < 44 + p.radius) { d.hitPlayer = true; p.takeDamage(b.def.damage * m.dmg * this.dmgMul, now,{x:b.x,y:b.y,kind:'boss'}); this.metrics.playerHits++; }
     // 冲过部曲：每名士兵每次冲锋判定一次（Legion.hurtByCharge：约半管血、按当前时间结算、不吃士兵自身受击间隔；「一次冲锋最多打死 3 个」按冲锋起点算），并往冲锋道两侧推开一点
     for (const u of this.h.army.units) if (u.active && !d.hitTroops.has(u) && Math.hypot(u.x - b.x, u.y - b.y) <= 46 + u.radius) {
       d.hitTroops.add(u);
@@ -322,7 +322,7 @@ export class BossMoveset extends ArcBossV2<string> {
       if (d > k.len + 30) { this.knives.splice(i, 1); continue; }
       if (k.hit || !p.alive) continue;
       const dx = p.x - k.x, dy = p.y - k.y, along = dx * Math.cos(k.angle) + dy * Math.sin(k.angle), across = Math.abs(-dx * Math.sin(k.angle) + dy * Math.cos(k.angle));
-      if (Math.abs(along - d) <= 26 + p.radius * .5 && along <= k.len && across <= k.width / 2 + p.radius * .5) { k.hit = true; this.knifeStats.hits++; p.takeDamage(b.def.damage * k.dmg * this.dmgMul, now); this.metrics.playerHits++; }
+      if (Math.abs(along - d) <= 26 + p.radius * .5 && along <= k.len && across <= k.width / 2 + p.radius * .5) { k.hit = true; this.knifeStats.hits++; p.takeDamage(b.def.damage * k.dmg * this.dmgMul, now,{x:b.x,y:b.y,kind:'boss'}); this.metrics.playerHits++; }
     }
   }
   private ringImpacts: Array<{x:number;y:number;r:number;inner:number;until:number}> = [];
@@ -359,7 +359,7 @@ export class BossMoveset extends ArcBossV2<string> {
         if (s.kind === 'lane') { const dx = x - s.x, dy = y - s.y, along = dx * Math.cos(s.angle) + dy * Math.sin(s.angle), across = Math.abs(-dx * Math.sin(s.angle) + dy * Math.cos(s.angle)); return along >= -pad && along <= s.len + pad && across <= s.width / 2 + pad; }
         const d = Math.hypot(x - s.x, y - s.y), da = Math.abs(Phaser.Math.Angle.Wrap(Math.atan2(y - s.y, x - s.x) - s.angle)); return d <= s.r + pad && da <= s.arc / 2;
       };
-      if (p.alive && inside(p.x, p.y, p.radius * .5)) { p.takeDamage(b.def.damage * z.dmg * this.dmgMul, now); this.metrics.playerHits++; if (this.theme) themeShake(this.h.scene, z.dmg >= 1.6); }
+      if (p.alive && inside(p.x, p.y, p.radius * .5)) { p.takeDamage(b.def.damage * z.dmg * this.dmgMul, now,{x:b.x,y:b.y,kind:'boss'}); this.metrics.playerHits++; if (this.theme) themeShake(this.h.scene, z.dmg >= 1.6); }
       this.h.army.hurtThreat(z.threat,b.def.damage*z.dmg*.6*this.dmgMul,now);
     }
   }

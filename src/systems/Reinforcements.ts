@@ -7,6 +7,7 @@ import type { Enemy } from '../entities/Enemy';
 import type { Player } from '../entities/Player';
 import { COMBOS as PAIRS } from '../data/reinforcements';
 import { HINT_MOCK } from '../ui/HintStyle';
+import { fieldPaintFor } from '../ui/FieldPaint';
 
 interface Burn { enemy: Enemy; spawn: number; until: number; next: number; }
 export class Reinforcements {
@@ -100,11 +101,26 @@ export class Reinforcements {
       }
     }
     const g = this.gfx, fade = Math.max(0, 1 - t / 1800);
-    const fire = ['firePath', 'burnSweep', 'fireVolley'].includes(kind);
-    if (HINT_MOCK) g.clear(); else {
-    g.lineStyle(5, fire ? 0xff873e : 0x9bdde0, fade);
-    if (kind === 'markedVolley') { for (const m of this.marks) if (m.enemy.active && m.enemy.spawnId === m.spawn) { g.strokeCircle(m.enemy.x, m.enemy.y, 22); if (t > 700) g.lineBetween(this.helper.x, this.helper.y, m.enemy.x, m.enemy.y); } }
-    else { if (t < 850 && kind !== 'arrowCircle') g.lineBetween(this.ox, this.oy, this.tx, this.ty); if (t > 700 || kind === 'arrowCircle' || kind === 'burnSweep' || kind === 'fireVolley') { g.strokeCircle(this.tx, this.ty, kind === 'burnSweep' ? 200 : kind === 'fireVolley' ? 160 : 170); g.fillStyle(fire ? 0xff6528 : 0x73bc9d, fade * .1).fillCircle(this.tx, this.ty, 170); } } }
+    if (!HINT_MOCK) {
+      const paint = fieldPaintFor(g);
+      if (kind === 'markedVolley') {
+        for (const {enemy, spawn} of this.marks) {
+          if (!enemy.active || enemy.spawnId !== spawn) continue;
+          paint.stamp('ring', enemy.x, enemy.y, 44, 44, 0, fade);
+          if (t > 700) {
+            const dx = enemy.x - this.helper.x, dy = enemy.y - this.helper.y;
+            paint.stamp('arrow', this.helper.x + dx / 2, this.helper.y + dy / 2, Math.hypot(dx,dy), 12, Math.atan2(dy,dx), fade);
+          }
+        }
+      } else {
+        const length = Math.hypot(this.tx - this.ox, this.ty - this.oy);
+        if (t < 850 && kind !== 'arrowCircle') paint.stamp('spear', (this.ox + this.tx) / 2, (this.oy + this.ty) / 2, length, 16, angle, fade);
+        if (t > 700 || kind === 'arrowCircle' || kind === 'burnSweep' || kind === 'fireVolley') {
+          const radius = kind === 'fireVolley' ? 160 : kind === 'burnSweep' ? (t < 850 ? 180 : 200) : kind === 'arrowCircle' ? (t < 850 ? 150 : 180) : kind === 'firePath' ? 170 : 180;
+          paint.stamp('ring', this.tx, this.ty, radius * 2, radius * 2, 0, fade);
+        }
+      }
+    }
     this.helper.setAlpha(fade);
     if (t > 1800) { this.started = -1; this.helper.setVisible(false); this.text.setVisible(false); this.spear.setVisible(false); this.slash.setVisible(false); this.flame.setVisible(false); g.clear(); }
   }

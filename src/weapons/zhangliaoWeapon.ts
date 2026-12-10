@@ -123,6 +123,8 @@ export function zhangliaoBehavior(host: WeaponHost, weapon: WeaponState, dt: num
   updateRouted(host, st, time, xiaoyao, damage * (xiaoyao ? k : 1) * (final && xiaoyao ? 1.5 : 1));
   weapon.cooldownLeft -= dt;
   if (weapon.cooldownLeft > 0) return;
+
+  host=host.beginAttack?.()??host;
   const target = smartTarget(host, ZL.range);
   if (!target) return;
   const reach = zhangliaoReach(weapon.level) * pl.passive.rangeMultiplier('pozhen_shuangji');

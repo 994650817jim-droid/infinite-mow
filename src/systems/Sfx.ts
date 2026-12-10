@@ -23,6 +23,8 @@ const CONFIG: Record<string, SfxConfig> = {
   propBreak:{freq:170,dur:.12,type:'triangle',gain:.04,throttleMs:70,max:2,priority:0,slideTo:65},
   hitLight: { freq: 220, dur: 0.05, type: 'triangle', gain: 0.035, throttleMs: 60, max: 3, priority: 0, pitchVar: 0.08 },
   hitHeavy: { freq: 150, dur: 0.08, type: 'triangle', gain: 0.04, throttleMs: 80, max: 2, priority: 0, pitchVar: 0.08 },
+  hitShield: { freq: 0, dur: .105, type: 'sine', gain: 0, throttleMs: 85, max: 2, priority: 1, pitchVar: .07 },
+  captainFall: { freq: 0, dur: .32, type: 'sine', gain: 0, throttleMs: 180, max: 1, priority: 2, pitchVar: .04 },
   hitArrow: { freq: 520, dur: 0.04, type: 'square', gain: 0.03, throttleMs: 60, max: 3, priority: 0, pitchVar: 0.08 },
   hitFire: { freq: 110, dur: 0.09, type: 'sawtooth', gain: 0.035, throttleMs: 80, max: 2, priority: 0, pitchVar: 0.08 },
   // 打击感（2026-11-17）：暴击脆响、击杀闷响、首领沉重受击、破势
@@ -39,7 +41,7 @@ const CONFIG: Record<string, SfxConfig> = {
   crossbow: { freq: 660, dur: 0.05, type: 'triangle', gain: 0.03, throttleMs: 80, max: 3, priority: 1, pitchVar: 0.04 },
   flame: { freq: 90, dur: 0.18, type: 'sawtooth', gain: 0.04, throttleMs: 120, max: 2, priority: 1, pitchVar: 0.06 },
   enemyArrow: { freq: 480, dur: 0.05, type: 'triangle', gain: 0.025, throttleMs: 90, max: 2, priority: 1, pitchVar: 0.05 },
-  chargeWarn: { freq: 140, dur: 0.3, type: 'sawtooth', gain: 0.04, throttleMs: 250, max: 2, priority: 1, pitchVar: 0.03, slideTo: 200 },
+  chargeWarn: { freq: 140, dur: 0.3, type: 'sawtooth', gain: 0.04, throttleMs: 250, max: 2, priority: 2, group: 'warning', pitchVar: 0.03, slideTo: 200 },
   bossVolley: { freq: 700, dur: 0.16, type: 'sine', gain: 0.06, throttleMs: 0, max: 2, priority: 2 },
   bossSummon: { freq: 90, dur: 0.28, type: 'sawtooth', gain: 0.07, throttleMs: 0, max: 2, priority: 2 },
   level: { freq: 660, dur: 0.12, type: 'sine', gain: 0.06, throttleMs: 0, max: 1, priority: 2 },
@@ -129,6 +131,8 @@ const RECIPES: Record<string, (v: Voice, t: number, p: number) => number> = {
     else { v.noise(t, .035, 'bandpass', 2600 * p, .045, 1400, 1.6); v.noise(t + .01, .04, 'lowpass', 700 * p, .04, 300); v.tone(t, .05, 'triangle', 210 * p, .03, 120); }
     return .07; },
   hitHeavy: (v, t, p) => { v.noise(t, .08, 'lowpass', 1200 * p, .08, 300); v.tone(t, .11, 'sine', 140 * p, .07, 55); return .12; },
+  hitShield: (v,t,p) => { v.metal(t,610*p,.027,.085); v.noise(t,.055,'bandpass',1900*p,.032,760); return .105; },
+  captainFall: (v,t,p) => { v.metal(t,280*p,.026,.16); v.drum(t+.07,108*p,48,.08,.2); return .32; },
   hitArrow: (v, t, p) => { v.noise(t, .03, 'highpass', 3200 * p, .05); v.tone(t, .03, 'triangle', 1500 * p, .025, 900); return .04; },
   hitFire: (v, t, p) => { v.noise(t, .14, 'bandpass', 700 * p, .07, 1600, .8); v.noise(t + .03, .08, 'highpass', 2500, .03); return .17; },
   /** 暴击：高频金属脆响 + 短促重击 */
@@ -186,13 +190,14 @@ const RECIPES: Record<string, (v: Voice, t: number, p: number) => number> = {
 export class Sfx {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
+  private voices: GainNode | null = null;
   private last: Record<string, number> = {};
   private active: Record<string, number> = {};
   private gestureUnlocked = false;
   private stats: Record<string, { triggered: number; played: number; dropped: number }> = {};
   private onVisibility = (): void => {
     if (!this.ctx) return;
-    if (document.hidden) void this.ctx.suspend();
+    if (document.hidden) { this.cutTails(); void this.ctx.suspend(); }
     else if (this.gestureUnlocked && !this.muted) void this.ctx.resume();
   };
   private onGesture = (): void => {
@@ -235,7 +240,7 @@ export class Sfx {
   }
 
   toggle(): boolean {
-    this.muted = !this.muted;
+    this.setMuted(!this.muted);
     try {
       localStorage.setItem('im_muted', this.muted ? '1' : '0');
     } catch {
@@ -245,7 +250,14 @@ export class Sfx {
   }
 
   setMuted(value: boolean): void {
+    if (value && !this.muted) this.cutTails();
     this.muted = value;
+  }
+
+  /** Disconnect only sounds already scheduled. The next click or attack gets a fresh bus. */
+  cutTails(): void {
+    this.voices?.disconnect();
+    this.voices = null;
   }
 
   setVolume(volume0to100: number): void {
@@ -301,12 +313,14 @@ export class Sfx {
       return;
     }
     const now = performance.now(), key = slot + kind;
-    if (cfg.throttleMs > 0 && now - (this.last[key] || 0) < cfg.throttleMs) {
+    if (cfg.throttleMs > 0 && now - (this.last[key] ?? -Infinity) < cfg.throttleMs) {
       stat.dropped += 1;
       return;
     }
     const activeTotal = Object.values(this.active).reduce((a, b) => a + b, 0);
-    if ((this.active[key] || 0) >= cfg.max || (cfg.priority < 2 && activeTotal >= GLOBAL_MAX) || (cfg.group && cfg.priority < 2 && this.groupActive(cfg.group) >= GROUP_MAX[cfg.group])) {
+    // Keep the last two ordinary voices free for critical and heavy contacts in a packed line.
+    const voiceLimit=kind==='hitCrit'||kind==='bossHit'||kind==='hitHeavy' ? GLOBAL_MAX : GLOBAL_MAX-2;
+    if ((this.active[key] || 0) >= cfg.max || (cfg.priority < 2 && activeTotal >= voiceLimit) || (cfg.group && (cfg.priority < 2 || cfg.group === 'warning') && this.groupActive(cfg.group) >= GROUP_MAX[cfg.group])) {
       stat.dropped += 1;
       return;
     }
@@ -315,11 +329,15 @@ export class Sfx {
     this.active[key] = (this.active[key] || 0) + 1;
     stat.played += 1;
     const t = this.ctx.currentTime;
+    if (!this.voices) {
+      this.voices = this.ctx.createGain();
+      this.voices.connect(this.master!);
+    }
     const recipe = RECIPES[kind];
     if (recipe) {
       const pitchMul = 1 + (Math.random() * 2 - 1) * (cfg.pitchVar ?? 0);
-      let out: AudioNode = this.master!;
-      if (gainMul !== 1) { const g = this.ctx.createGain(); g.gain.value = gainMul; g.connect(this.master!); out = g; }
+      let out: AudioNode = this.voices;
+      if (gainMul !== 1) { const g = this.ctx.createGain(); g.gain.value = gainMul; g.connect(this.voices); out = g; }
       const dur = recipe(new Voice(this.ctx, out, this.noiseBuffer()), t, pitchMul);
       window.setTimeout(() => { this.active[key] = Math.max(0, (this.active[key] || 1) - 1); }, dur * 1000 + 30);
       return;
@@ -333,9 +351,9 @@ export class Sfx {
     g.gain.setValueAtTime(cfg.gain, t);
     g.gain.exponentialRampToValueAtTime(0.0001, t + cfg.dur);
     osc.connect(g);
-    g.connect(this.master!);
+    g.connect(this.voices);
     osc.onended = () => {
-      this.active[kind] = Math.max(0, (this.active[kind] || 1) - 1);
+      this.active[key] = Math.max(0, (this.active[key] || 1) - 1);
     };
     osc.start(t);
     osc.stop(t + cfg.dur + 0.01);
@@ -355,6 +373,7 @@ export class Sfx {
     } catch {
       /* ignore */
     }
+    this.cutTails();
     void this.ctx?.close();
     this.ctx = null;
     this.master = null;

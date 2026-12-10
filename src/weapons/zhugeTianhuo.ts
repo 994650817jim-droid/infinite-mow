@@ -24,7 +24,7 @@ export const TIANHUO_DEF = {
 };
 /** 手绘图集 zhuge_tianhuo 的行起点（每行 8 格，每格 256）：星位 6 帧、天火 8 帧、东风火龙 6 帧（横条在 zhuge_eastwind）、八阵地面 6 帧。 */
 export const ZGFX = { star: 0, fall: 8, bazhen: 16 } as const;
-interface Strike { target: Enemy; spawn: number; x: number; y: number; at: number; damage: number; mark: Phaser.GameObjects.GameObject | null; /** 从高空落下的火流星（天火落下前那 0.8 秒） */ fall: Phaser.GameObjects.Sprite | null; /** 打的是杂兵（怪堆）：溅射加大 */ crowd: boolean; /** 出手时场上没有首领 / 精锐：观星按怪堆积层（每发都积） */ crowdStars: boolean; }
+interface Strike { cast:WeaponHost; target: Enemy; spawn: number; x: number; y: number; at: number; damage: number; mark: Phaser.GameObjects.GameObject | null; /** 从高空落下的火流星（天火落下前那 0.8 秒） */ fall: Phaser.GameObjects.Sprite | null; /** 打的是杂兵（怪堆）：溅射加大 */ crowd: boolean; /** 出手时场上没有首领 / 精锐：观星按怪堆积层（每发都积） */ crowdStars: boolean; }
 interface Zone { x: number; y: number; r: number; until: number; level: number; fx: Phaser.GameObjects.GameObject | null; /** 天火单发伤害（每跳 × bazhen.mul） */ base: number; next: number; }
 /** 天火余烬：算无遗策落地处的星火焦土（谁都烧；首领 / 精锐按 bossMul） */
 interface Ember { x: number; y: number; r: number; until: number; next: number; /** 天火单发伤害（每跳 × mul / bossMul） */ base: number; }
@@ -57,7 +57,8 @@ function playRow(host: WeaponHost, key: string, row: number, frames: number, x: 
   const scene = sceneOf(host), s = scene.add.sprite(x, y, key, row).setDisplaySize(w, h).setDepth(depth).setName(name);
   if (add) s.setBlendMode('ADD');
   const st = { t: 0 };
-  scene.tweens.add({ targets: st, t: frames - .01, duration: frames / fps * 1000, repeat: loop ? -1 : 0, onUpdate: () => { if (s.active) s.setFrame(row + Math.floor(st.t)); }, onComplete: () => { if (!loop && s.active) s.destroy(); } });
+  const animation = scene.tweens.add({ targets: st, t: frames - .01, duration: frames / fps * 1000, repeat: loop ? -1 : 0, onUpdate: () => { if (s.active) s.setFrame(row + Math.floor(st.t)); }, onComplete: () => { if (!loop && s.active) s.destroy(); } });
+  if (loop) s.once('destroy', () => animation.stop());
   return s;
 }
 /** 八阵图每跳受伤时阵纹亮一下：手绘八阵序列帧本身短暂提亮、微微放大再回去（不另画程序特效）。 */
@@ -139,7 +140,8 @@ function starMark(host: WeaponHost, x: number, y: number): Phaser.GameObjects.Ga
   if (art(host)) return playRow(host, 'zhuge_tianhuo', ZGFX.star, 6, x, y + 4, 96, 54, 9, true, 'zhuge-star-mark', 19.5);
   if (scene.textures.exists('fire_sigil')) {
     const m = scene.add.image(x, y + 4, 'fire_sigil').setDisplaySize(84, 42).setAlpha(.75).setBlendMode('ADD').setDepth(19.5).setName('zhuge-star-mark');
-    scene.tweens.add({ targets: m, alpha: .35, yoyo: true, repeat: -1, duration: 200 });
+    const pulse = scene.tweens.add({ targets: m, alpha: .35, yoyo: true, repeat: -1, duration: 200 });
+    m.once('destroy', () => pulse.stop());
     return m;
   }
   return null;
@@ -179,7 +181,7 @@ export function tianhuoBehavior(host: WeaponHost, weapon: WeaponState, dt: numbe
     em.next += Z.ember.tickMs; host.sfx.play('zg_crackle');
     for (const e of host.grid.query(em.x, em.y, em.r + 40)) {
       if (!e.active || (e.isSupplySlot && !e.lockTarget) || Math.hypot(e.x - em.x, e.y - em.y) > em.r + e.radius) continue;
-      host.hitEnemy(e, em.base * (e.kind === 'boss' || e.kind === 'elite' ? Z.ember.bossMul : Z.ember.mul), time, 'fire');
+      host.hitEnemy(e, em.base * (e.kind === 'boss' || e.kind === 'elite' ? Z.ember.bossMul : Z.ember.mul), time, 'fire','secondary');
     }
   }
   // 八阵图：阵内非首领减速；3 级时阵内首领出招间隔变长（ArcBossV2 系首领读 gapSlow*）；易伤在 CharacterPassives.vulnerability；
@@ -191,7 +193,7 @@ export function tianhuoBehavior(host: WeaponHost, weapon: WeaponState, dt: numbe
       z.next += Z.bazhen.tickMs; const hit = z.base * Z.bazhen.mul[z.level - 1];
       for (const e of host.grid.query(z.x, z.y, z.r + 40)) {
         if (!alive(e) || Math.hypot(e.x - z.x, e.y - z.y) > z.r + e.radius) continue;
-        host.hitEnemy(e, hit * (e.kind === 'boss' || e.kind === 'elite' ? Z.bazhen.bossMul : 1), time, 'fire');
+        host.hitEnemy(e, hit * (e.kind === 'boss' || e.kind === 'elite' ? Z.bazhen.bossMul : 1), time, 'fire','secondary');
       }
       bazhenPulse(host, z.fx); host.sfx.play('zg_bazhen_tick');
     }
@@ -214,7 +216,7 @@ export function tianhuoBehavior(host: WeaponHost, weapon: WeaponState, dt: numbe
     const burst = s.crowdStars ? pl.passive.starLandCrowd(time) : live && pl.passive.starLand(s.target, time);
     if (live) {
       host.setCritOverride?.(burst ? true : null);
-      try { host.hitEnemy(s.target, s.damage * (burst ? Z.burstMul : 1), time, 'fire'); } finally { host.setCritOverride?.(null); }
+      try { s.cast.hitEnemy(s.target, s.damage * (burst ? Z.burstMul : 1), time, 'fire'); } finally { host.setCritOverride?.(null); }
     }
     if (burst && g.masteries.eight_trigrams) {
       const L = g.masteries.eight_trigrams, r = Z.bazhen.radius[L - 1], until = time + Z.bazhen.ms[L - 1];
@@ -232,11 +234,13 @@ export function tianhuoBehavior(host: WeaponHost, weapon: WeaponState, dt: numbe
     const sr = s.crowd ? Z.crowdSplashRadius : Z.splashRadius, sm = s.crowd ? Z.crowdSplashMul : Z.splashMul;
     for (const e of host.grid.query(s.x, s.y, sr + 40)) {
       if (!e.active || e === s.target || Math.hypot(e.x - s.x, e.y - s.y) > sr + e.radius) continue;
-      host.hitEnemy(e, s.damage * sm, time, 'fire');
+      host.hitEnemy(e, s.damage * sm, time, 'fire','secondary');
     }
   }
   weapon.cooldownLeft -= dt;
   if (weapon.cooldownLeft > 0) return;
+
+  host=host.beginAttack?.()??host;
   const target = tianhuoTarget(host, Z.range);
   if (!target) return;
   const level = weapon.level, dx = target.x - pl.x, dy = target.y - pl.y, d = Math.hypot(dx, dy) || 1, ux = dx / d, uy = dy / d;
@@ -246,9 +250,9 @@ export function tianhuoBehavior(host: WeaponHost, weapon: WeaponState, dt: numbe
   const bossOrElite = host.enemies.some(e => e.active && (e.kind === 'boss' || e.kind === 'elite')), crowd = isCrowdShot(host, target, Z.range), crowdStars = Z.crowdStars && crowd && !bossOrElite;
   // 这一发会是观星爆发（星象已满）→ 播招牌技动作；否则普通出手
   const willBurst = (crowdStars ? pl.passive.crowdStarMarks(time) : pl.passive.starMarks(target, time)) >= Z.starNeed;
-  pl.playAction(willBurst ? 'skill' : 'attack', ux < 0 ? 'left' : 'right');
+  if (willBurst) pl.playAction('skill', ux < 0 ? 'left' : 'right');
   host.spawnFlagSwingFx(ux, uy); host.sfx.play('atk_flame');
-  st.strikes.push({ target, spawn: target.spawnId, x: target.x, y: target.y, at: time + Z.delayMs, damage, mark: starMark(host, target.x, target.y), fall: skyFall(host, target.x, target.y, willBurst), crowd, crowdStars });
+  st.strikes.push({ cast:host, target, spawn: target.spawnId, x: target.x, y: target.y, at: time + Z.delayMs, damage, mark: starMark(host, target.x, target.y), fall: skyFall(host, target.x, target.y, willBurst), crowd, crowdStars });
   // 借东风：每第 4 发同时放出东风火龙，朝目标方向直线扫过
   st.casts++; st.sinceWind++;
   const W = g.masteries.wildfire;
@@ -262,7 +266,7 @@ export function tianhuoBehavior(host: WeaponHost, weapon: WeaponState, dt: numbe
     for (const e of host.grid.query(pl.x + dir.x * len / 2, pl.y + dir.y * len / 2, len / 2 + half + 40)) {
       if (!e.active) continue; const ex = e.x - pl.x, ey = e.y - pl.y, along = ex * dir.x + ey * dir.y, side = Math.abs(ex * -dir.y + ey * dir.x);
       if (along < -e.radius || along > len + e.radius || side > half + e.radius) continue;
-      host.hitEnemy(e, hit, time, 'fire');
+      host.hitEnemy(e, hit, time, 'fire','secondary');
       // 东风击退：顺着风向吹开（精锐打折，首领 / 不受控的不推；碰墙 / 障碍 / 场地边由 host 停住）
       const kb = Z.eastWind.knockback, push = e.kind === 'boss' || e.controlImmune ? 0 : kb.px * (e.kind === 'elite' ? kb.eliteMul : 1);
       if (push > 0 && e.active) host.knockEnemy?.(e, dir.x * push, dir.y * push, kb.ms);

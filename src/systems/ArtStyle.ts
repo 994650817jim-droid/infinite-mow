@@ -1,3 +1,4 @@
+import { fieldAttackFiles } from '../data/fieldTroopActions';
 import Phaser from 'phaser';
 import { RENDER_SCALE } from '../config';
 import { SIDE_ROUTES, sideTexture } from '../data/sideRoutes';
@@ -14,6 +15,7 @@ const STORE_KEY = 'im_art_style';
 
 /** v2 图集：纹理键 → 文件（行走 4×4、动作 4×7，原生格 176 / 232，人物约 152 美术像素高，160 色）。 */
 export const ART_V2_FILES: Readonly<Record<string, string>> = sideBossFiles({
+  ...fieldAttackFiles,
   hero_walk_sheet: 'assets/processed-v2/zhaoyun_walk_sheet.png',
   zhaoyun_actions: 'assets/hero-actions-v2/zhaoyun.png',
   guanyu_walk_sheet: 'assets/processed-v2/guanyu_walk_sheet.png',
@@ -54,13 +56,13 @@ export const ART_V2_FILES: Readonly<Record<string, string>> = sideBossFiles({
   ganning_walk_sheet: 'assets/processed-v2/ganning_walk_sheet.png',
   ganning_actions: 'assets/hero-actions-v2/ganning.png',
   dianwei_walk_sheet: 'assets/processed-v2/dianwei_walk_sheet.png',
-  dianwei_actions: 'assets/hero-actions-v2/dianwei.png',
+  dianwei_actions: 'assets/hero-actions-v2/dianwei_complete.webp',
   sunquan_walk_sheet: 'assets/processed-v2/sunquan_walk_sheet.png',
   sunquan_actions: 'assets/hero-actions-v2/sunquan.png',
   menghuo_walk_sheet: 'assets/processed-v2/menghuo_walk_sheet.png',
   menghuo_actions: 'assets/hero-actions-v2/menghuo.png',
   zhurong_walk_sheet: 'assets/processed-v2/zhurong_walk_sheet.png',
-  zhurong_actions: 'assets/hero-actions-v2/zhurong.png',
+  zhurong_actions: 'assets/hero-actions-v2/zhurong_complete.webp',
   // 第 2 批：我方兵种（4×4，见 V2_TROOP_KEYS / applyV2TroopFrames）
   shu_swordsman_walk_sheet: 'assets/processed-v2/troops/swordsman_walk.png',
   shu_swordsman_attack_sheet: 'assets/processed-v2/troops/swordsman_attack.png',
@@ -71,7 +73,9 @@ export const ART_V2_FILES: Readonly<Record<string, string>> = sideBossFiles({
   legion_crossbowman_walk: 'assets/processed-v2/troops/crossbowman_walk.png',
   legion_crossbowman_action: 'assets/processed-v2/troops/crossbowman_attack.png',
   legion_guardian_walk: 'assets/processed-v2/troops/guardian_walk.png',
+  legion_guardian_action: 'assets/processed-v2/troops/guardian_attack.webp',
   legion_rider_walk: 'assets/processed-v2/troops/rider_walk.png',
+  legion_rider_action: 'assets/processed-v2/troops/rider_attack.webp',
   legion_halberdier_walk: 'assets/processed-v2/troops/halberdier_walk.png',
   legion_halberdier_action: 'assets/processed-v2/troops/halberdier_attack.png',
   legion_medic_walk: 'assets/processed-v2/troops/medic_walk.png',

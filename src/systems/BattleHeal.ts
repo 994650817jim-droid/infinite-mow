@@ -1,3 +1,4 @@
+import { FIELD_PAINT } from '../ui/FieldPaint';
 import Phaser from 'phaser';
 import { DEPTH, FONT, GAME_HEIGHT, GAME_WIDTH, actorDepth } from '../config';
 import { BATTLE_HEAL, HEAL_SPOT_ART, type HealSpotKind } from '../data/battleHeal';
@@ -37,7 +38,7 @@ export interface BattleHealHost {
 }
 interface Food { img: Phaser.GameObjects.Image; x: number; y: number; until: number; ratio: number; name: string; active: boolean; flying: boolean; born: number; /** 从掉落处蹦到落点：起点与落地时刻。 */ sx: number; sy: number; landAt: number }
 interface Spot {
-  kind: HealSpotKind; x: number; y: number; img: Phaser.GameObjects.Image; ring: Phaser.GameObjects.Graphics; ambAt?: number;
+  kind: HealSpotKind; x: number; y: number; img: Phaser.GameObjects.Image; ambAt?: number;
   arrow: Phaser.GameObjects.Container;
   /** 剩余水量（0–1，乘 spot.charge 的最大生命比例）；冷却到什么时刻（elapsed 秒）。 */
   left: number; readyAt: number; fxAt: number; boss: boolean;
@@ -181,14 +182,13 @@ export class BattleHeal {
     img.setName('heal-spot-' + kind);
     // 水井立着：回血范围在井前（往下挪）；泉眼平铺：就在泉上。不写名签（用户 11-20「不需要文字说明」）：可用时水面泛手绘微光，冷却时变暗
     const cy = kind === 'well' ? y + 52 : y;
-    const ring = s.add.graphics().setDepth(DEPTH.ground + 3.5).setName('heal-spot-ring');
-    const spot: Spot = { kind, x, y: cy, img, ring, arrow: this.makeArrow(), left: 1, readyAt: 0, fxAt: 0, boss };
+    const spot: Spot = { kind, x, y: cy, img, arrow: this.makeArrow(), left: 1, readyAt: 0, fxAt: 0, boss };
     if (kind === 'well') { spot.boxes = propFootprint(img, 'heal_well'); this.h.block?.(spot.boxes, true); } // 井栏挡人（井前的回血圈照旧站得进去）
     this.spots.push(spot); this.stats.spotsSpawned++;
     this.tipOnce();
     return spot;
   }
-  private removeSpot(sp: Spot): void { if (sp.boxes) this.h.block?.(sp.boxes, false); sp.img.destroy(); sp.ring.destroy(); sp.arrow.destroy(); this.spots = this.spots.filter(o => o !== sp); }
+  private removeSpot(sp: Spot): void { if (sp.boxes) this.h.block?.(sp.boxes, false); sp.img.destroy(); sp.arrow.destroy(); this.spots = this.spots.filter(o => o !== sp); }
   /** 第一次见到回血点：只提示一次（整个存档一次，记在 localStorage）。 */
   private tipOnce(): void {
     const K = 'im_tip_heal_spot'; let seen = false;
@@ -199,8 +199,10 @@ export class BattleHeal {
   private clearSpots(): void { for (const sp of [...this.spots]) this.removeSpot(sp); }
 
   private makeArrow(): Phaser.GameObjects.Container {
-    const s = this.h.scene, g = s.add.graphics().setName('ha-g'), parts: Phaser.GameObjects.GameObject[] = [g];
-    if (s.textures.exists('growth_icon_recovery')) parts.push(s.add.image(0, 0, 'growth_icon_recovery').setDisplaySize(24, 24));
+    const s = this.h.scene;
+    const pointer = s.add.image(0, 0, FIELD_PAINT, 'arrow').setName('ha-pointer').setDisplaySize(23, 11).setTint(0x9de6b5);
+    const icon = s.textures.exists('growth_icon_recovery') ? s.add.image(0, 0, 'growth_icon_recovery') : s.add.image(0, 0, FIELD_PAINT, 'herb');
+    const parts: Phaser.GameObjects.GameObject[] = [pointer, icon.setDisplaySize(27, 27)];
     parts.push(s.add.text(0, 0, '', { fontFamily: FONT, fontSize: '12px', color: '#c8ffd8', resolution: 2, stroke: '#08180e', strokeThickness: 4 }).setOrigin(.5).setName('ha-text'));
     return s.add.container(0, 0, parts).setScrollFactor(0).setDepth(DEPTH.hud + 1).setName('heal-spot-arrow').setVisible(false);
   }
@@ -217,9 +219,8 @@ export class BattleHeal {
     let ax = cx + dx * t; const ay = cy + dy * t;
     if (ax < 250 && ay < 260) ax = 250; // 左上角是主将血条：让开
     sp.arrow.setPosition(ax, ay).setVisible(true);
-    const g = sp.arrow.getByName('ha-g') as Phaser.GameObjects.Graphics;
-    g.clear().fillStyle(0x08180e, .6).fillCircle(0, 0, 17).lineStyle(1.5, 0x9be8b4, .95).strokeCircle(0, 0, 17)
-      .fillStyle(0x7fe0a0, 1).fillTriangle(dx * 26, dy * 26, Math.cos(a + 2.6) * 10 + dx * 18, Math.sin(a + 2.6) * 10 + dy * 18, Math.cos(a - 2.6) * 10 + dx * 18, Math.sin(a - 2.6) * 10 + dy * 18);
+    const pointer = sp.arrow.getByName('ha-pointer') as Phaser.GameObjects.Image;
+    pointer.setPosition(dx * 18, dy * 18).setRotation(a);
     const P = this.h.player(), d = Math.round(Math.hypot(sp.x - P.x, sp.y - P.y));
     (sp.arrow.getByName('ha-text') as Phaser.GameObjects.Text).setText(String(d)).setPosition(-dx * 46, -dy * 30 + (Math.abs(dy) < .5 ? 22 : 0));
   }
@@ -290,11 +291,10 @@ export class BattleHeal {
         if (now >= sp.fxAt) { sp.fxAt = now + 650; playSheet(this.h.scene, 'fx_heal_fushui', P.x, P.y - 14, { size: 84, depth: actorDepth(P.y) + .1, ms: 640, alpha: .8, tint: 0xbff0e0 }); }
         if (sp.left <= .001) { sp.left = 0; sp.readyAt = t + S.cooldownSec; this.stats.spotUses++; this.h.sfx('pickup'); } // 水用完：变暗（不打字）
       }
-      const cool = !ready, R = S.radius, pulse = .45 + .25 * Math.sin(t * 3.4);
+      const cool = !ready, R = S.radius;
       sp.img.setTint(cool ? 0x7f8a90 : 0xffffff).setAlpha(cool ? .82 : 1);
       if (sp.kind === 'herb') sp.img.setFrame(cool ? 1 : 0);
       // 用户 2026-11-20「不要这些圈 / 或者换个特效」：不画地面圈和进度弧，改为水面上偶尔泛起手绘符水微光（可用时），剩余水量写在名签上
-      sp.ring.clear();
       if (!cool && !using && now >= (sp.ambAt ?? 0)) { sp.ambAt = now + 1700; playSheet(this.h.scene, 'fx_heal_fushui', sp.x, sp.y - 6, { size: Math.round(R * 1.1), depth: DEPTH.ground + 3.6, ms: 900, alpha: .45, tint: 0xbff0e0 }); }
       this.drawArrow(sp, ready && P.alive && P.hp < P.maxHp); // 刷远了（450–700）：可用、在屏外就给箭头（满血不出）
     }

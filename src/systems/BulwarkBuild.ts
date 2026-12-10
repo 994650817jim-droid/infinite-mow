@@ -1,3 +1,4 @@
+import {fieldPaintFor} from '../ui/FieldPaint';
 import {buildVfx} from './BuildVfx';
 import {SHOW_RANGE_RINGS} from '../ui/RangeRings';
 import {HINT_MOCK} from '../ui/HintStyle';
@@ -26,8 +27,12 @@ export class BulwarkBuild {
  update(now:number):void{
   const hits=this.pending;this.pending=[];for(const h of hits)if(h.enemy.active&&h.enemy.spawnId===h.spawn)this.deal(h.enemy,h.damage);
   // 护阵脉冲：默认只在脚下泛一圈淡金光（不画范围圈）；?rings=1 时恢复旧的范围圈
-  this.gfx.clear();if(now<this.pulseUntil&&!HINT_MOCK){const k=(this.pulseUntil-now)/300;if(SHOW_RANGE_RINGS)this.gfx.lineStyle(2,0xd6c398,k*.8).strokeCircle(this.player.x,this.player.y-8,this.radius);else this.gfx.fillStyle(0xf0dca0,k*.16).fillEllipse(this.player.x,this.player.y+14,this.radius*.9,this.radius*.32);}
-  for(const[u,m]of this.guards){if(!u.active||u.lifeId!==m.life||now>=m.until){this.guards.delete(u);continue;}this.gfx.lineStyle(2,0xc3c9aa,.8).beginPath().arc(u.x,u.y-10,20,-Math.PI*.9,-Math.PI*.1).strokePath();}
+  const paint=fieldPaintFor(this.gfx.clear());
+  if(now<this.pulseUntil&&!HINT_MOCK)paint.stamp('ring',this.player.x,this.player.y,this.radius*2,this.radius*1.7,0,(this.pulseUntil-now)/300*.68);
+  for(const [u,m] of this.guards){
+    if(!u.active||u.lifeId!==m.life||now>=m.until){this.guards.delete(u);continue;}
+    paint.stamp('shield',u.x,u.y-10,22,22,0,.82);
+  }
  }
  clear():void{this.readyAt=this.counterAt=this.watchAt=this.pulseUntil=0;this.guards.clear();this.pending=[];this.gfx.clear();}
 }

@@ -1,3 +1,6 @@
+import { fieldFootScale } from '../data/fieldTroopActions';
+import { requestFieldAttack, readyFieldAttack } from '../systems/FieldTroopActions';
+import { FIELD_PAINT } from '../ui/FieldPaint';
 import {visualTextureKey} from '../systems/ReadableTextures';
 import {figureCorrection,sheetFigureHeight} from '../systems/SpriteMetrics';
 import {isV2Texture, V2_TROOP_SCALE, v2TroopGround} from '../systems/ArtStyle';
@@ -8,6 +11,8 @@ import { ENEMY_DEFS, type EnemyDef } from '../data/enemies';
 import type { Ally } from './Ally';
 import type { EnemyKind } from '../types';
 import { presenceScale } from '../systems/BossPresence';
+import { ShieldPose, type HeldShieldFace } from '../rules/formationShield';
+import { drawHeldShield, guardBodySheet, heldShield } from './AllyShield';
 
 /** 敌人（含精英与 Boss）：数值 + sprite；AI 行为在 GameScene 中调度。 */
 let enemyUidSeq = 0;
@@ -95,6 +100,39 @@ export class Enemy {
   /** 盾牌兵两段血（data/shields.ts）：当前盾值与上限，0 表示没有盾。 */
   shieldHp = 0;
   shieldMax = 0;
+  formationShieldMember=false;
+  private guardPose?:ShieldPose;
+  private guardImage?:Phaser.GameObjects.Image;
+  private guardNow=0;
+  private get heavyGuard():boolean { return this.walkSheet.includes('xiliang_shield'); }
+  setFormationShield(member:boolean, heading:number|null, now:number):void {
+    this.formationShieldMember=member;
+    this.guardNow=now;
+    const lowered=!member || this.shieldHp<=0 || now<Math.max(this.attackUntil,this.contactPoseUntil,this.stunUntil,this.routUntil) || !!this.withdrawUntil;
+    if(!this.guardPose && (lowered || heading===null))return;
+    this.guardPose??=new ShieldPose();
+    const angle=this.direction==='left'?Math.PI:this.direction==='right'?0:this.direction==='up'?-Math.PI/2:Math.PI/2;
+    this.guardPose.set(lowered?null:heading,now,angle);
+    if(this.guardPose.heading===null && this.guardImage?.visible){this.guardImage.setVisible(false);this.sprite.setFlipX(false);}
+  }
+  get guardShieldFace():HeldShieldFace|null {
+    if(!this.active || this.shieldHp<=0 || this.guardNow<Math.max(this.attackUntil,this.contactPoseUntil,this.stunUntil,this.routUntil))return null;
+    return this.guardPose?.face(this,this.heavyGuard,this.guardNow,this.walking?Math.sin(this.stepPhase)*.9:0)??null;
+  }
+  catchShield(now:number):void { this.guardPose?.hit(now); }
+  drawFormationShield():void {
+    const face=this.guardShieldFace;
+    if(!face){this.guardImage?.setVisible(false);return;}
+    this.guardImage=heldShield(this.scene,this.heavyGuard,this.guardImage,this.walkSheet);
+    this.guardImage.setTint(this.baseTint);
+    drawHeldShield(this.guardImage,face,this.sprite.depth);
+    if(!this.walkSheet || !this.scene.textures.exists(this.walkSheet))return;
+    const dir=WALK_DIRECTIONS[walkRow(face.nx,face.ny,WALK_DIRECTIONS.indexOf(this.direction))];
+    this.direction=dir;
+    const flip=dir==='left' && isV2Texture(this.walkSheet);
+    this.sprite.setTexture(guardBodySheet(this.scene,this.walkSheet),(flip?'right':dir)+'_'+(this.walking?Math.floor(this.stepPhase)%4:0))
+      .setFlipX(flip);
+  }
   hp = 1;
   maxHp = 1;
   active = false;
@@ -102,6 +140,9 @@ export class Enemy {
   lastHitFromAlly = false;
   /** 最近一次受击是不是「重击」（暴击 / 马超冲锋 / 张飞大喝）：死亡时击飞。 */
   lastHitHeavy = false;
+  lastStrikeAngle?:number;
+  private flinchX=0;
+  private flinchY=0;
   invulnerable = false;
   controlImmune = false;
   /** Special controllers may keep physical prop collision while immune to crowd control. */
@@ -167,6 +208,9 @@ export class Enemy {
     this.breakable = false; this.ward = false;
     this.hp = Math.round(def.hp * hpScale);
     this.shieldHp = this.shieldMax = 0;
+    this.setFormationShield(false,null,now);
+    this.guardImage?.setVisible(false);
+    this.sprite.setFlipX(false);
     this.maxHp = this.hp;
     this.active = true;
     this.invulnerable = false;
@@ -177,6 +221,7 @@ export class Enemy {
     this.targetAlly = null; this.targetLife = 0;
     this.flashUntil = 0; this.flashReadyAt = 0;
     this.recoilUntil = 0; this.squash = 0;
+    this.flinchX=this.flinchY=0; this.lastStrikeAngle=undefined;
     this.contactCd = 0;
     this.shootCd = 1 + Math.random();
     this.dashCd = 1.5;
@@ -255,6 +300,8 @@ export class Enemy {
       else this.sprite.setTexture('boss_lubu', 'down_0').setScale(218 / 256).setOrigin(.5, .875 - def.radius * .7 / 218);
       this.baseScaleY = this.sprite.scaleY;
     }
+    this.fieldAttack = !def.attackVisual && this.kind !== 'boss' ? requestFieldAttack(this.scene, this.walkSheet) : '';
+    this.contactPoseUntil = 0;
     this.attackSheet = '';
     this.attackUntil = 0;
     this.poseUntil = 0;
@@ -282,10 +329,11 @@ export class Enemy {
           : def.kind === 'shield'
             ? { w: 54, h: 22 }
             : { w: 48, h: 19 };
+    const shadowScale = this.walkSheet === 'nz_elephant_walk' ? (def.walkVisual?.v2Mul ?? 1) : 1;
     this.shadow
       .setVisible(true)
       .setPosition(x, y + def.radius * 0.7)
-      .setDisplaySize(shadowSize.w, shadowSize.h)
+      .setDisplaySize(shadowSize.w * shadowScale, shadowSize.h * shadowScale)
       .setRotation(0);
     void now;
   }
@@ -293,6 +341,7 @@ export class Enemy {
   /** 盾破：换成无盾造型（同章步兵行走表），保留生命、位置与编号；keepLook 时只去掉盾值（飞熊军等专属造型）。 */
   dropShield(look: EnemyDef | null): void {
     this.shieldHp = 0;
+    this.guardImage?.setVisible(false);this.sprite.setFlipX(false);
     if (look) this.reskin(look);
   }
   /** 换造型（行走表 / 攻击表 / 色调），保留生命、位置与编号：碎盾换步兵、董卓正式图加载完成后换图。 */
@@ -302,6 +351,8 @@ export class Enemy {
     this.baseTint = look.tint ?? 0xffffff; this.sprite.clearTint(); if (this.baseTint !== 0xffffff) this.sprite.setTint(this.baseTint);
     if (!Enemy.walkEnabled || !this.scene.textures.exists(sheet)) return;
     this.walkSheet = sheet; this.attackSheet = look.attackVisual && this.scene.textures.exists(look.attackVisual) ? look.attackVisual : '';
+    this.fieldAttack = !look.attackVisual && this.kind !== 'boss' ? requestFieldAttack(this.scene, sheet) : '';
+    this.contactPoseUntil = 0; this.attackFrame = '';
     const median = !look.walkVisual?.matched ? sheetFigureHeight(this.scene, sheet) : undefined;
     this.sprite.setScale(median ? 48 / median : look.walkVisual?.scale ?? 46 / 96);
     const frameH = this.scene.textures.getFrame(sheet, 'down_0')?.height ?? 96;
@@ -312,6 +363,7 @@ export class Enemy {
 
   deactivate(): void {
     this.active = false;
+    this.guardImage?.setVisible(false);
     this.moveVx = this.moveVy = this.facingVx = this.facingVy = 0;
     this.intentDx = this.intentDy = 0;
     this.sprite.setVisible(false).setActive(false);
@@ -326,7 +378,8 @@ export class Enemy {
     this.chargeHit = false;
     this.direction = dir;
     // 冲锋表现复用奔跑表（v1 charge 表切图有边缘/朝向问题，暂不使用）；v2 冲锋表干净，直接用：勒马蓄势帧
-    if (this.v2ChargeSheet) { this.applyFrame(this.chargeSheet, `${dir}_0`); this.chargeFrame = `${dir}_0`; this.sprite.setTint(0xff8888); return; }
+    const chargeArt = this.chargeArt;
+    if (chargeArt) { this.applyFrame(chargeArt, `${dir}_0`); this.chargeFrame = `${dir}_0`; this.sprite.setTint(0xff8888); return; }
     if (this.walkSheet) this.applyFrame(this.walkSheet, `${dir}_${this.def.walkVisual ? 0 : 1}`);
     this.chargeFrame = this.walkSheet ? `${dir}_${this.def.walkVisual ? 0 : 1}` : '';
     this.sprite.setTint(0xff8888);
@@ -347,15 +400,16 @@ export class Enemy {
       this.chargeFrame = '';
     }
     if (this.chargeState === 'none') return;
-    if (this.v2ChargeSheet) {
+    const chargeArt = this.chargeArt;
+    if (chargeArt) {
       // v2 冲锋表 4 帧：0 勒马蓄势 / 1~2 冲刺交替 / 3 收缰
       const col = this.chargeState === 'warn' ? 0 : this.chargeState === 'charge' ? 1 + Math.floor(now / 110) % 2 : 3, key = `${this.direction}_${col}`;
-      if (key !== this.chargeFrame) { this.applyFrame(this.chargeSheet, key); this.chargeFrame = key; }
+      if (key !== this.chargeFrame) { this.applyFrame(chargeArt, key); this.chargeFrame = key; }
       return;
     }
     if (!this.walkSheet) return;
     const v2Walk = isV2Texture(this.walkSheet);
-    // 章节专属骑兵（西凉铁骑 / 虎豹骑…）没有自己的冲锋表：沿用本身的奔跑表加快播放；v2 再加前倾与尘土拖影
+    // 专属动作载入前，继续使用本兵种的奔跑帧。
     const frame = this.def.walkVisual ? (this.chargeState === 'charge' ? Math.floor(now / (v2Walk ? 70 : 90)) % 4 : 0) : this.chargeState === 'charge' ? 2 : 1;
     const key = `${this.direction}_${frame}`;
     if (key !== this.chargeFrame) {
@@ -373,41 +427,87 @@ export class Enemy {
   private kickDust(): void {
     const dx = this.direction === 'right' ? -1 : this.direction === 'left' ? 1 : 0, dy = this.direction === 'down' ? -1 : this.direction === 'up' ? 1 : 0;
     const x = this.x + dx * (this.radius + 6) + (Math.random() - .5) * 10, y = this.y + this.radius * .7 + dy * 8 + (Math.random() - .5) * 4;
-    const puff = this.scene.add.ellipse(x, y, 16 + Math.random() * 8, 8 + Math.random() * 4, 0xb89a6a, .55).setDepth(this.sprite.depth - .5);
-    this.scene.tweens.add({targets: puff, scaleX: 2.2, scaleY: 1.8, alpha: 0, y: y - 6, duration: 350, ease: 'Quad.easeOut', onComplete: () => puff.destroy()});
+    const puff = this.scene.add.image(x, y, FIELD_PAINT, 'furrow').setDisplaySize(16 + Math.random() * 8, 8 + Math.random() * 4).setTint(0xb89a6a).setAlpha(.55).setDepth(this.sprite.depth - .5);
+    this.scene.tweens.add({targets: puff, scaleX: puff.scaleX * 2.2, scaleY: puff.scaleY * 1.8, alpha: 0, y: y - 6, duration: 350, ease: 'Quad.easeOut', onComplete: () => puff.destroy()});
   }
   /** 只有通用敌骑（没有专属行走图）才用 v2 通用冲锋表；专属骑兵换成通用冲锋表，冲锋时会变成另一个人。 */
-  private get v2ChargeSheet(): boolean { return !this.def.walkVisual && isV2Texture(this.chargeSheet); }
+  private get chargeArt(): string {
+    if (this.def.walkVisual) return readyFieldAttack(this.scene, this.fieldAttack) ? this.fieldAttack : '';
+    return isV2Texture(this.chargeSheet) ? this.chargeSheet : '';
+  }
+  /** Chapter-controlled charge: the controller owns movement and collision. Only stamp its painted pose. */
+  showChargePhase(now: number, angle: number, phase: number): void {
+    if (!readyFieldAttack(this.scene, this.fieldAttack)) return;
+    const dx=Math.cos(angle),dy=Math.sin(angle);
+    this.direction=Math.abs(dx)>Math.abs(dy)?(dx<0?'left':'right'):(dy<0?'up':'down');
+    const frame=`${this.direction}_${phase}`;
+    if(this.sprite.texture.key!==this.fieldAttack || this.sprite.frame.name!==frame)this.applyFrame(this.fieldAttack,frame);
+    this.poseUntil=now+80;
+    this.appliedFrame='';
+  }
+  private fieldAttack = '';
+  private contactPoseUntil = 0;
+  private contactPoseAt = 0;
+  private contactPoseSheet = '';
+
+  // Contact attacks already dealt damage this tick. Show contact and recovery without locking AI movement.
+  showContactPose(now: number, dx: number, dy: number, preserveHold = false): boolean {
+    if (this.kind === 'boss' || this.kind === 'archer' || this.chargeState !== 'none' || this.attackUntil > now) return false;
+    const sheet = this.fieldAttack || this.attackSheet;
+    if (!isV2Texture(sheet) || !readyFieldAttack(this.scene, sheet)) return false;
+    if(this.formationShieldMember){this.guardImage?.setVisible(false);this.sprite.setFlipX(false);}
+    this.contactPoseSheet = sheet;
+    this.direction = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 'left' : 'right') : (dy < 0 ? 'up' : 'down');
+    this.contactPoseAt = now;
+    if (preserveHold && this.def.walkVisual) this.attackUntil = now + 360;
+    this.contactPoseUntil = Math.max(now + 180, this.attackUntil);
+    this.attackFrame = '';
+    this.updateAttackVisual(now);
+    return true;
+  }
 
   startAttack(now: number, dir: 'down' | 'up' | 'left' | 'right'): void {
-    if (!this.attackSheet && !this.def.walkVisual) return;
+    if(this.formationShieldMember){this.sprite.setFlipX(false);this.guardImage?.setVisible(false);}
+    this.contactPoseUntil = 0;
+    if (readyFieldAttack(this.scene, this.fieldAttack)) this.attackSheet = this.fieldAttack;
+    if (!this.attackSheet && !this.def.walkVisual && !this.fieldAttack) return;
     this.attackUntil = now + 360;
     this.attackFrame = '';
     this.direction = dir;
     // Walk-only assets hold a neutral pose; never impersonate an attack animation.
-    if (this.def.walkVisual && !this.def.attackVisual) {
-      this.applyFrame(this.walkSheet, `${dir}_0`);
+    if (!this.attackSheet) {
+      if (this.walkSheet) this.applyFrame(this.walkSheet, `${dir}_0`);
       return;
     }
-    this.applyFrame(visualTextureKey(this.scene,this.attackSheet), this.def.attackVisual?`${dir}_0`:`atk_${dir}_0`);
-    this.attackFrame = `atk_${dir}_0`;
+    this.attackFrame = this.def.attackVisual || isV2Texture(this.attackSheet) ? `${dir}_0` : `atk_${dir}_0`;
+    this.applyFrame(visualTextureKey(this.scene,this.attackSheet), this.attackFrame);
   }
 
-  /** 攻击状态：0-180ms 拉弓帧，180-360ms 放箭帧。 */
+  /** 接触帧固定在 180ms。旧式两帧图集沿用原先的放箭别名。 */
   updateAttackVisual(now: number): void {
-    if ((!this.attackSheet && !this.def.walkVisual) || this.attackUntil <= now) {
+    if (this.contactPoseUntil > now) {
+      const frame = `${this.direction}_${now - this.contactPoseAt < 90 ? 2 : 3}`;
+      if (frame !== this.attackFrame) { this.applyFrame(this.contactPoseSheet, frame); this.attackFrame = frame; }
+      return;
+    }
+    if (this.contactPoseUntil) { this.contactPoseUntil = 0; this.appliedFrame = ''; }
+    if (this.attackUntil <= now) {
       if (this.attackUntil > 0) this.appliedFrame = '';
       this.attackUntil = 0;
       return;
     }
-    if (this.def.walkVisual && !this.def.attackVisual) return;
+    if (!this.attackSheet) return;
     const remain = this.attackUntil - now;
     const col = remain > 180 ? 0 : 1;
-    const key = this.def.attackVisual ? `${this.direction}_${remain > 360 ? this.windupCol : Math.min(3,Math.max(0,Math.floor((360-remain)/90)))}`/* 出手时长 >360ms 时开头会算出 -1 帧 */ : `atk_${this.direction}_${col}`;
+    const key = this.def.attackVisual || isV2Texture(this.attackSheet) ? `${this.direction}_${remain > 360 ? this.windupCol : Math.min(3,Math.max(0,Math.floor((360-remain)/90)))}`/* 出手时长 >360ms 时开头会算出 -1 帧 */ : `atk_${this.direction}_${col}`;
     if (key !== this.attackFrame) {
       this.applyFrame(visualTextureKey(this.scene,this.attackSheet), key);
       this.attackFrame = key;
     }
+  }
+
+  hasPaintedStrike(now: number): boolean {
+    return this.contactPoseUntil > now || (this.attackUntil > now && !!this.attackSheet && isV2Texture(this.attackSheet));
   }
 
   holdAttackPose(now: number, angle: number, duration: number): void {
@@ -429,7 +529,7 @@ export class Enemy {
   }
   updateWalk(dt: number, dx: number, dy: number): void {
     if (!this.walkSheet) return;
-    if (this.attackUntil > 0 || this.chargeState !== 'none' || this.poseUntil > ((this.scene as Phaser.Scene & { combatNow?: number }).combatNow ?? 0)) return;
+    if (this.contactPoseUntil > 0 || this.attackUntil > 0 || this.chargeState !== 'none' || this.poseUntil > ((this.scene as Phaser.Scene & { combatNow?: number }).combatNow ?? 0)) return;
     const moved = Math.hypot(dx, dy), extra = this.extraWalk; this.extraWalk = 0;
     const actualSpeed = (moved + extra) / Math.max(dt, 0.0001);
     const intentSpeed = Math.hypot(this.intentDx, this.intentDy) / Math.max(dt, 0.0001);
@@ -495,7 +595,7 @@ export class Enemy {
     if (isV2Texture(key)) {
       // 人物画风 v2：0.5 倍（1080p 像素 1:1），脚底 = 帧高-7；行走 / 攻击格子大小可以不同，按当前帧重算锚点
       const fh = this.sprite.frame.height || 96;
-      this.baseScaleY = V2_TROOP_SCALE * (this.def.walkVisual?.v2Mul ?? 1) * this.sizeMul;
+      this.baseScaleY = V2_TROOP_SCALE * (this.def.walkVisual?.v2Mul ?? fieldFootScale[this.walkSheet] ?? 1) * this.sizeMul;
       this.baseOriginY = v2TroopGround(fh) - this.def.radius * .72 / (fh * this.baseScaleY);
       this.frameScale = 1;
     } else
@@ -517,23 +617,38 @@ export class Enemy {
     const k = this.baseScaleY * this.frameScale;
     this.sprite.setScale(k * (1 - .012 * this.stepStretch) * (1 + .14 * this.squash), k * (1 + .026 * this.stepStretch) * (1 - .12 * this.squash));
     // 不再抬高原点：脚底始终贴着阴影（以前每步整体上移 2.5px，像在跳）。
-    this.sprite.setOrigin(this.sprite.originX, this.baseOriginY);
+    // Offset the picture around its fixed feet; the sprite's world position is also its collision center.
+    this.sprite.setOrigin(.5 - this.flinchX*this.squash / Math.max(1,this.sprite.displayWidth),
+      this.baseOriginY - this.flinchY*this.squash / Math.max(1,this.sprite.displayHeight));
   }
 
   /**
-   * 受击闪白：整张图涂白 HIT_FLASH.ms；闪完要隔 HIT_FLASH.gapMs 才能再闪（2026-11-20 用户截图「敌将旁边一大块白色剪影」：
+   * 受击：原画短暂着暖色 HIT_FLASH.ms；闪完要隔 HIT_FLASH.gapMs 才能再闪（2026-11-20 用户截图「敌将旁边一大块白色剪影」：
    * 连击每 50ms 一下时旧写法每下都重新闪白，敌人 97% 的帧都是一整块白剪影）。
    */
-  flash(now: number): void {
-    if (now < this.flashReadyAt || !takeFlashSlot(now)) return;
+  flash(now: number, overlay=false): boolean {
+    if (now < this.flashReadyAt || !takeFlashSlot(now)) return false;
+    if(overlay){
+      this.flashReadyAt=now+HIT_FLASH.ms+HIT_FLASH.gapMs;
+      return true;
+    }
     this.flashUntil = now + HIT_FLASH.ms; this.flashReadyAt = now + HIT_FLASH.ms + HIT_FLASH.gapMs;
     // 战场物件（栅栏 / 拒马 / 营帐 / 城门等补给格）：不整块刷白，只短暂着暖色——2026-11-20 制作人巡检截图「栅栏整个纯白剪影、像贴图丢失」：
     // 部曲 / 主将连着打物件时每 220ms 白 60ms，截图常拍到整块白剪影。复原同样走 updateVisual（setTint(baseTint)）。
     if (this.isSupplySlot) this.sprite.setTint(HIT_FLASH.propTint);
-    else this.sprite.setTintFill(this.kind === 'elite' ? 0xffdddd : 0xffffff);
+    else this.sprite.setTint(this.kind === 'elite' ? 0xff9a77 : 0xffb098);
+    return true;
   }
 
   /** 受击后仰：横向压扁一下再弹回；push 像素沿 angle 方向轻推（首领 / 不受控的单位只压扁不推）。 */
+  contactPose(now:number,angle:number,pixels:number):void {
+    if(this.kind==='boss' || this.isSupplySlot || !this.walkSheet)return;
+    const lean=pixels*(this.kind==='elite' || this.kind==='cavalry' ? .58 : 1);
+    this.flinchX=Math.cos(angle)*lean;
+    this.flinchY=Math.sin(angle)*lean;
+    this.hitRecoil(now,angle,0);
+  }
+
   hitRecoil(now: number, angle: number, push: number, ms = 90): void {
     if (this.isSupplySlot) return; // 营垒 / 营寨 / 城门等补给格：可以被打（锁定），但不被击退挪位（碰撞框、耐久条跟着物件）
     if (this.kind === 'boss' || !this.walkSheet) return; // 首领的缩放由各首领控制器管，不在这里压扁
@@ -542,7 +657,7 @@ export class Enemy {
   }
 
   updateVisual(now: number): void {
-    if (this.squash > 0) { this.squash = now >= this.recoilUntil ? 0 : (this.recoilUntil - now) / this.recoilMs; this.applyScale(); }
+    if (this.squash > 0) { this.squash = now >= this.recoilUntil ? 0 : (this.recoilUntil - now) / this.recoilMs; if (!this.squash) this.flinchX=this.flinchY=0; this.applyScale(); }
     if (this.flashUntil > 0 && now >= this.flashUntil) {
       this.flashUntil = 0;
       this.sprite.setTint(this.baseTint);

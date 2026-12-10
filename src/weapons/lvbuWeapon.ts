@@ -81,6 +81,8 @@ export function lvbuBehavior(host: WeaponHost, weapon: WeaponState, dt: number, 
   }
   weapon.cooldownLeft -= dt;
   if (weapon.cooldownLeft > 0) return;
+
+  host=host.beginAttack?.()??host;
   const target = smartTarget(host, LVBU.range);
   if (!target) return;
   const level = weapon.level, damage = LVBU_DEF.damage(level, pl.stats) * g.damageMultiplier(time), sweep = st.step % 3 === 2;

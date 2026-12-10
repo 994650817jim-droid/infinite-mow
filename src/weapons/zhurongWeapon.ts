@@ -25,7 +25,7 @@ export const ZHURONG_DEF = {
   desc: '朝远处掷一支火枪，穿透一线、沿途留火；每第 3 掷改为扇形 5 把飞刀',
 };
 
-interface Shot { x: number; y: number; ux: number; uy: number; went: number; max: number; speed: number; w: number; dmg: number; pierce: boolean; spear: boolean; hit: Set<string>; img: Phaser.GameObjects.Image | null; lastFire: number }
+interface Shot { cast:WeaponHost; x: number; y: number; ux: number; uy: number; went: number; max: number; speed: number; w: number; dmg: number; pierce: boolean; spear: boolean; hit: Set<string>; img: Phaser.GameObjects.Image | null; lastFire: number }
 interface Fire { x: number; y: number; r: number; until: number; next: number; dmg: number; img: Phaser.GameObjects.Image | null }
 interface Orbit { start: number; dmg: number; knives: Array<{ a: number; img: Phaser.GameObjects.Image | null; hit: Set<string> }> }
 interface ZrState { throws: number; spears: number; fans: number; knives: number; orbits: number; spreads: number; shots: Shot[]; fires: Fire[]; orbit: Orbit | null; spreadQueue: Array<{ at: number; x: number; y: number; dmg: number; skip: string }> }
@@ -48,7 +48,7 @@ function addFire(host: WeaponHost, st: ZrState, x: number, y: number, r: number,
 function throwShot(host: WeaponHost, st: ZrState, ux: number, uy: number, spear: boolean, dmg: number, pierce: boolean): void {
   const pl = host.player, s = sceneOf(host), size = spear ? 92 : 56;
   const img = s.textures.exists('fx_zhurong_knife') ? host.add.image(pl.x, pl.y - 14, 'fx_zhurong_knife', 0).setDisplaySize(size, size).setRotation(Math.atan2(uy, ux)).setDepth(42).setBlendMode(1).setName(spear ? 'zr-spear' : 'zr-knife') : null;
-  st.shots.push({ x: pl.x, y: pl.y, ux, uy, went: 0, max: spear ? Z.spearRange : Z.knifeRange, speed: spear ? Z.spearSpeed : Z.knifeSpeed, w: spear ? Z.spearW : Z.knifeW, dmg, pierce, spear, hit: new Set(), img, lastFire: 0 });
+  st.shots.push({ cast:host, x: pl.x, y: pl.y, ux, uy, went: 0, max: spear ? Z.spearRange : Z.knifeRange, speed: spear ? Z.spearSpeed : Z.knifeSpeed, w: spear ? Z.spearW : Z.knifeW, dmg, pierce, spear, hit: new Set(), img, lastFire: 0 });
   if (spear) st.spears++; else st.knives++;
 }
 
@@ -67,7 +67,7 @@ function runSpreads(host: WeaponHost, st: ZrState, time: number): void {
   let n = 0;
   while (st.spreadQueue.length && st.spreadQueue[0].at <= time && n < Z.huoshen.spreadPerFrame) {
     const q = st.spreadQueue.shift()!; n++;
-    for (const e of host.grid.query(q.x, q.y, Z.huoshen.spreadR + 30)) { if (!e.active || e.isSupplySlot || e.uid + ':' + e.spawnId === q.skip || Math.hypot(e.x - q.x, e.y - q.y) > Z.huoshen.spreadR + e.radius) continue; host.hitEnemy(e, q.dmg, time, 'fire'); }
+    for (const e of host.grid.query(q.x, q.y, Z.huoshen.spreadR + 30)) { if (!e.active || e.isSupplySlot || e.uid + ':' + e.spawnId === q.skip || Math.hypot(e.x - q.x, e.y - q.y) > Z.huoshen.spreadR + e.radius) continue; host.hitEnemy(e, q.dmg, time, 'fire','secondary'); }
     st.spreads++; burst(host, q.x, q.y, Z.huoshen.spreadR * 2);
   }
 }
@@ -104,7 +104,7 @@ export function zhurongBehavior(host: WeaponHost, weapon: WeaponState, dt: numbe
     for (const e of host.grid.query(sh.x, sh.y, sh.w + 40)) {
       if (!e.active || e.isSupplySlot || Math.hypot(e.x - sh.x, e.y - sh.y) > sh.w + e.radius) continue;
       const key = e.uid + ':' + e.spawnId; if (sh.hit.has(key)) continue; sh.hit.add(key);
-      host.hitEnemy(e, e.kind === 'boss' ? sh.dmg * Z.bossMul : sh.dmg, time, sh.spear ? 'fire' : 'arrow'); e.p3BurnUntil = time + Z.fire.burnMarkMs;
+      sh.cast.hitEnemy(e, e.kind === 'boss' ? sh.dmg * Z.bossMul : sh.dmg, time, sh.spear ? 'fire' : 'arrow'); e.p3BurnUntil = time + Z.fire.burnMarkMs;
       if (!sh.pierce) { sh.went = sh.max; burst(host, sh.x, sh.y, 70); break; }
     }
   }
@@ -113,13 +113,15 @@ export function zhurongBehavior(host: WeaponHost, weapon: WeaponState, dt: numbe
   // 火线
   for (const f of st.fires) {
     f.img?.setFrame(Math.floor(time / 90) % 6).setAlpha(Math.min(.85, (f.until - time) / 400));
-    if (time >= f.next) { f.next += Z.fire.tickMs; for (const e of host.grid.query(f.x, f.y, f.r + 30)) if (e.active && !e.isSupplySlot && Math.hypot(e.x - f.x, e.y - f.y) <= f.r + e.radius) { if (e.kind === 'boss') { if (time - (BOSS_FIRE_AT.get(e) ?? -1e9) < Z.fire.tickMs) continue; BOSS_FIRE_AT.set(e, time); } host.hitEnemy(e, f.dmg, time, 'fire'); e.p3BurnUntil = time + Z.fire.burnMarkMs; } }
+    if (time >= f.next) { f.next += Z.fire.tickMs; for (const e of host.grid.query(f.x, f.y, f.r + 30)) if (e.active && !e.isSupplySlot && Math.hypot(e.x - f.x, e.y - f.y) <= f.r + e.radius) { if (e.kind === 'boss') { if (time - (BOSS_FIRE_AT.get(e) ?? -1e9) < Z.fire.tickMs) continue; BOSS_FIRE_AT.set(e, time); } host.hitEnemy(e, f.dmg, time, 'fire','secondary'); e.p3BurnUntil = time + Z.fire.burnMarkMs; } }
   }
   for (const f of st.fires) if (time >= f.until) f.img?.destroy();
   st.fires = st.fires.filter(f => time < f.until);
 
   weapon.cooldownLeft -= dt;
   if (weapon.cooldownLeft > 0) return;
+
+  host=host.beginAttack?.()??host;
   // 射程内最远的敌兵（远程穿透：从里往外一串都打）
   let target: Enemy | null = null, far = -1;
   for (const e of host.grid.query(pl.x, pl.y, Z.range + 40)) { if (!e.active || e.isSupplySlot || e.invulnerable || e.def.behavior === 'wall') continue; const d = Math.hypot(e.x - pl.x, e.y - pl.y); if (d <= Z.range + e.radius && d > far) { far = d; target = e; } }

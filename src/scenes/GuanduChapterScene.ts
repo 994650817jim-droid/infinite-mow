@@ -1,7 +1,9 @@
+import {chapterRoster,chapterCaption} from '../ui/ChapterRoster';
+import {isEnglish} from '../i18n/language';
 import { sortieBlocked } from '../ui/SortieGuard';
 import Phaser from 'phaser';
 import { takeDirectDepart } from '../systems/DirectDepart';
-import {defaultHero,heroOwned,LOCKED_HINT} from '../systems/RosterStore';
+import {defaultHero} from '../systems/RosterStore';
 import {playMenuMusic} from '../systems/Music';
 import {startCityAmbient} from '../systems/ContentSfx';
 import {uiSfx} from '../systems/Sfx';
@@ -46,8 +48,8 @@ export class GuanduChapterScene extends Phaser.Scene {
     g.lineStyle(1, 0x8a7049, .09); for (let y = 110; y < H; y += 40) g.lineBetween(0, y, W, y - 90);
     g.lineStyle(1, 0xa98250, .45).lineBetween(28, desk ? 113 : 144, W - 28, desk ? 113 : 144);
     this.text(30, desk ? 19 : 24, '征 战  ·  第 四 章', 12, '#b69a6b');
-    this.text(28, desk ? 40 : 49, '官渡之战', desk ? 35 : 39, '#e8cf98').setFontFamily(TITLE_FONT);
-    this.text(30, desk ? 86 : 106, '袁曹相持，胜负系于粮道。', desk ? 14 : 17, '#b9ae99');
+    chapterCaption(this.text(28, desk ? 40 : 49, '官渡之战', desk ? 35 : 39, '#e8cf98').setFontFamily(isEnglish()?'Georgia, serif':TITLE_FONT),W-228,desk?43:54);
+  chapterCaption(this.text(30, desk ? 86 : 106, '袁曹相持，胜负系于粮道。', desk ? 14 : 17, '#b9ae99'),desk?W-215:W-60,desk?24:37);
     this.action(W - 98, desk ? 48 : 52, 140, 40, '返回天下地图', () => this.scene.start('WorldMapScene')).bg.setName('guandu-return');
     if (isChapterTestRun()) this.text(W - 30, desk ? 91 : 116, '试炼模式 · 已实装关可选', 11, '#b09573').setOrigin(1, 0);
     const cardY = desk ? 135 : 166, cw = desk ? (W - 84) / 3 : W - 56, ch = desk ? 248 : 170;
@@ -58,8 +60,8 @@ export class GuanduChapterScene extends Phaser.Scene {
       this.add.rectangle(x + cw / 2, y + ch - 22, cw - 2, 42, 0x120f0d, .48);
       this.text(x + 17, y + 14, '0' + d.stage + '  /  ' + d.tag, 12, '#b2956d');
       const art = this.add.image(desk ? x + cw - 76 : x + cw - 73, desk ? y + 105 : y + 76, d.atlas, 0).setDisplaySize(desk ? 142 : 126, desk ? 142 : 126).setAlpha(open ? 1 : .3);
-      this.text(x + 17, desk ? y + 145 : y + 47, d.name, desk ? 26 : 27, open ? '#f0dfbb' : '#9c9281');
-      this.text(x + 18, desk ? y + 182 : y + 88, !built ? '战报筹备中 · 敬请期待' : open ? d.boss + ' · ' + d.feature : '战报未至 · 待前关告捷', desk ? 13 : 15, '#baad94');
+   chapterCaption(this.text(x + 17, desk ? y + 145 : y + 47, d.name, desk ? 26 : 27, open ? '#f0dfbb' : '#9c9281'),desk?cw-34:cw-153,desk?35:39);
+   chapterCaption(this.text(x + 18, desk ? y + 182 : y + 88, !built ? '战报筹备中 · 敬请期待' : open ? d.boss + ' · ' + d.feature : '战报未至 · 待前关告捷', desk ? 13 : 15, '#baad94'),desk?cw-34:cw-153,desk?40:54);
       const status = this.text(x + cw - 16, y + ch - 22, '', 13).setOrigin(1, .5);
       this.text(x + 17, y + ch - 22, '4-' + d.stage, 13, '#9a8666').setOrigin(0, .5);
       bg.on('pointerover', () => { if (open) bg.setFillStyle(0x3a2e23); }).on('pointerout', () => this.refresh()).on('pointerdown', () => { if (open) { this.selected = d.stage; this.refresh(); } });
@@ -67,7 +69,7 @@ export class GuanduChapterScene extends Phaser.Scene {
     });
     const hy = desk ? 431 : 787;
     this.text(30, desk ? 397 : 735, '出战武将', 13, '#b6a07b'); this.text(W - 30, desk ? 397 : 735, '点击更换 · 不影响征程进度', 11, '#8f8473').setOrigin(1, 0);
-    CHARACTERS.forEach((c, i) => { const w = (W - 50 - 5 * CHARACTERS.length) / CHARACTERS.length, x = 28 + i * (w + 5), a = this.action(x + w / 2, hy, w, desk ? 42 : 55, c.name, () => { if (!heroOwned(c.id)) return; this.hero = c.id; this.refresh(); }); a.bg.setName('guandu-hero-' + c.id); if (!heroOwned(c.id)) { a.bg.setAlpha(.35).setData('locked', LOCKED_HINT); a.t.setAlpha(.35); } this.heroButtons.push(a.bg); });
+  this.heroButtons=chapterRoster('guandu',hy,this.hero,this.action.bind(this),id=>{this.hero=id;this.refresh();});
     g.lineStyle(1, 0x8b704a, .45).lineBetween(28, desk ? 466 : 838, W - 28, desk ? 466 : 838);
     const a = this.action(desk ? W - 178 : W / 2, desk ? 503 : 885, desk ? 300 : W - 56, desk ? 50 : 62, '', () => this.depart(), true);
     this.deployBg = a.bg.setName('guandu-deploy'); this.deployText = a.t;

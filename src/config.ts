@@ -10,6 +10,13 @@ export function screenPoint(p: { x: number; y: number }): { x: number; y: number
   return { x: p.x / RENDER_SCALE, y: p.y / RENDER_SCALE };
 }
 
+/** The fixed stick reserves the same logical area at every canvas resolution. */
+export function pointerInJoystickArea(pointer: {x:number; y:number}): boolean {
+  if (IS_DESKTOP) return false;
+  const p=screenPoint(pointer);
+  return p.x < 180 && p.y > GAME_HEIGHT - 250;
+}
+
 /** 启动前根据 URL / 本地偏好 / 设备自动选择布局。 */
 export function initLayout(): boolean {
   let pref: string | null = null;

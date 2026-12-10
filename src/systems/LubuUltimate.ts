@@ -1,3 +1,4 @@
+import {fieldPaintFor} from '../ui/FieldPaint';
 import { fixedBossDamage } from '../data/survivorBossBalance';
 import { warnCircle, TELEGRAPH_CLASSIC, groundCracks } from '../ui/Telegraph';
 import { HINT_MOCK, keyOutline } from '../ui/HintStyle';
@@ -68,7 +69,7 @@ export class LubuUltimate {
     if (this.phase === 'takeoff') {
       const t = Math.min(1, (now - this.started) / C.ultTakeoffMs);
       this.body('takeoff', Math.min(7, Math.floor(t * 8)), 150 * t * t);
-      if (TELEGRAPH_CLASSIC) this.gfx.lineStyle(3, 0xffd28b, .8).strokeCircle(this.boss.x, this.boss.y, 32 + t * 28);
+      if (TELEGRAPH_CLASSIC) fieldPaintFor(this.gfx).stamp('spin',this.boss.x,this.boss.y,64+t*56,64+t*56,0,.8);
     } else if (this.phase === 'airborne') {
       const t = Math.min(1, (now - this.started) / C.ultAirborneMs);
       const travel = Math.min(1, t / .65);
@@ -88,8 +89,10 @@ export class LubuUltimate {
       this.body('landing', Math.min(7, 3 + Math.floor(t * 5)), 0);
       this.slash.setAlpha(.45).setVisible(t >= .15 && t < .75).setFrame(Math.min(5, Math.floor(t * 8))).setPosition(this.targetX, this.targetY)
         .setDisplaySize(C.ultRadius * 2, C.ultRadius * 2).setRotation(t * Math.PI * 2);
-      if (HINT_MOCK !== 'a' && HINT_MOCK !== 'c') this.gfx.lineStyle(4 * (1 - t) + 1, 0xffe0b0, .85 * (1 - t)).strokeCircle(this.targetX, this.targetY, 30 + t * C.ultRadius);
-      if (HINT_MOCK !== 'a' && HINT_MOCK !== 'c') for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; this.gfx.lineStyle(2, 0xffa151, .65 * (1 - t)); this.gfx.lineBetween(this.targetX + Math.cos(a) * 35, this.targetY + Math.sin(a) * 35, this.targetX + Math.cos(a) * C.ultRadius * .8, this.targetY + Math.sin(a) * C.ultRadius * .8); }
+      if(HINT_MOCK!=='a'&&HINT_MOCK!=='c'){
+        const size=60+2*t*(C.ultRadius-30);
+        fieldPaintFor(this.gfx).stamp('spin',this.targetX,this.targetY,size,size,t*.5,.85*(1-t));
+      }
     }
     if (now < this.fieldUntil) {
       this.groundArt.setVisible(true).setFrame(Math.floor((C.ultFieldMs - this.fieldUntil + now) / 160) % 6).setPosition(this.targetX, this.targetY);
@@ -97,7 +100,7 @@ export class LubuUltimate {
       const ringArt = !TELEGRAPH_CLASSIC && HINT_MOCK === 'c' && warnFx(this.scene).ring('lubu-field', 'lubu', this.targetX, this.targetY, C.ultRadius, now, .55);
       if (!ringArt) warnCircle(this.gfx, this.targetX, this.targetY, C.ultRadius, 0, 0xdc5148, 0xffc77d, false, now);
       // Eight small perimeter standards, no opaque screen-sized glow.
-      if (!ringArt) for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4, x = this.targetX + Math.cos(a) * C.ultRadius, y = this.targetY + Math.sin(a) * C.ultRadius; this.gfx.lineStyle(2, 0xd8b677, .8).lineBetween(x, y - 9, x, y + 6); this.gfx.fillStyle(0xa42e30, .9).fillTriangle(x, y - 9, x + 9, y - 5, x, y - 1); }
+      if (!ringArt) for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4, x = this.targetX + Math.cos(a) * C.ultRadius, y = this.targetY + Math.sin(a) * C.ultRadius; fieldPaintFor(this.gfx).stamp('standard',x,y-4,10,16,0,.9); }
     }
   }
   private warning(t: number): void {
@@ -109,14 +112,7 @@ export class LubuUltimate {
     if (!TELEGRAPH_CLASSIC && HINT_MOCK === 'c' && warnFx(this.scene).warn('lubu-ult', 'lubu', this.targetX, this.targetY, r, t, this.now)) return;
     if (!TELEGRAPH_CLASSIC && HINT_MOCK === 'c') { keyOutline(this.gfx, this.targetX, this.targetY, r, t, this.now); return; }
     if (!TELEGRAPH_CLASSIC) { groundCracks(this.gfx, this.targetX, this.targetY, r, t); return; }
-    // Fixed boundary markers distinguish the true hit area from the expanding countdown.
-    for(let i=0;i<8;i++) {
-      const a=i*Math.PI/4,x=this.targetX+Math.cos(a)*r,y=this.targetY+Math.sin(a)*r;
-      this.gfx.lineStyle(3,0xffe0a3,.9).lineBetween(x-Math.cos(a)*6,y-Math.sin(a)*6,x,y);
-    }
-    this.gfx.lineStyle(3, 0xff6c4b, .9).strokeCircle(this.targetX, this.targetY, r);
-    this.gfx.lineStyle(2, 0xffd08a, .8).strokeCircle(this.targetX, this.targetY, r * t);
-    this.gfx.lineStyle(2, 0xffb67a, .85).lineBetween(this.targetX - 13, this.targetY, this.targetX + 13, this.targetY).lineBetween(this.targetX, this.targetY - 13, this.targetX, this.targetY + 13);
+    fieldPaintFor(this.gfx).stamp('spin',this.targetX,this.targetY,2*r,2*r,0,.55+.40*t);
   }
   private paintMask(): void {
     this.mask.clear().fillStyle(0xffffff);

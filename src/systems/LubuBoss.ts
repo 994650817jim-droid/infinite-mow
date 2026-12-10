@@ -1,3 +1,5 @@
+import { battleFlash } from './ArtEffects';
+import {fieldPaintFor} from '../ui/FieldPaint';
 import { playSurvivorBossFx } from './SurvivorBossFx';
 import { fixedBossDamage } from '../data/survivorBossBalance';
 import Phaser from 'phaser';
@@ -129,19 +131,14 @@ export class LubuBoss {
       if (now >= this.until) this.recover(now);
     } else if (this.state === 'dashWindup') {
       const ex = this.ox + Math.cos(this.angle) * C.dashLength, ey = this.oy + Math.sin(this.angle) * C.dashLength;
-      if (TELEGRAPH_CLASSIC) {
-        this.gfx.lineStyle(C.dashHalfWidth * 2, 0xff5f46, .18 + this.telegraphProgress * .15);
-        this.gfx.lineBetween(this.ox, this.oy, ex, ey);
-        this.gfx.fillStyle(0xff5f46, .22); this.gfx.fillCircle(this.ox, this.oy, C.dashHalfWidth); this.gfx.fillCircle(ex, ey, C.dashHalfWidth);
-        this.gfx.lineStyle(2, 0xffb347, .9); this.gfx.lineBetween(this.ox, this.oy, ex, ey);
-      } else { laneCracks(this.gfx, this.ox, this.oy, this.angle, C.dashLength, C.dashHalfWidth * 2, this.telegraphProgress); windupFlash(boss, now); }
+      laneCracks(this.gfx,this.ox,this.oy,this.angle,C.dashLength,C.dashHalfWidth*2,this.telegraphProgress);
+      windupFlash(boss,now);
       if (now >= this.until) { this.state = 'dash'; this.travelled = 0; this.host.playSfx('chargeWarn'); }
     } else if (this.state === 'dash') {
       const ax = boss.x, ay = boss.y, step = Math.min(C.dashLength - this.travelled, C.dashSpeed * dt);
       boss.sprite.x += Math.cos(this.angle) * step; boss.sprite.y += Math.sin(this.angle) * step; this.travelled += step;
       this.hurtTroops((ax + boss.x) / 2, (ay + boss.y) / 2, C.dashHalfWidth + step / 2, C.dashDamage, now);
-      this.gfx.lineStyle(5, 0xffb347, .55); this.gfx.lineBetween(ax - Math.cos(this.angle) * 40, ay - Math.sin(this.angle) * 40, boss.x, boss.y);
-      this.gfx.lineStyle(2, 0xfff3dd, .85); this.gfx.lineBetween(ax, ay, boss.x, boss.y);
+      fieldPaintFor(this.gfx).stamp('furrow',boss.x-Math.cos(this.angle)*22,boss.y-Math.sin(this.angle)*22,44,15,this.angle,.76);
       if (!this.hitApplied && segmentDistance(player.x, player.y, ax, ay, boss.x, boss.y) <= C.dashHalfWidth + player.radius) {
         this.hitApplied = true; this.hurt(C.dashDamage, now);
       }
@@ -150,7 +147,7 @@ export class LubuBoss {
       this.state = 'approach';
     }
     this.updateArt(dt, now, boss.x - previousX, boss.y - previousY);
-    if (this.phase2 && TELEGRAPH_CLASSIC) { this.gfx.lineStyle(2, 0xff5f46, .6); this.gfx.strokeCircle(boss.x, boss.y, boss.radius + 8); }
+    if (this.phase2 && TELEGRAPH_CLASSIC) { fieldPaintFor(this.gfx).stamp('ring',boss.x,boss.y,(boss.radius+8)*2,(boss.radius+8)*2,0,.6); }
   }
 
 
@@ -299,7 +296,8 @@ export class LubuBoss {
         kit.pose('rear', .7, dir);
         const ex = boss.x + Math.cos(this.angle) * S.length, ey = boss.y + Math.sin(this.angle) * S.length;
         // 瞄准线：像素 2px 红线（锁定后变粗、变亮并出现裂地冲锋道）
-        this.gfx.lineStyle(locked ? 4 : 2, locked ? 0xffd27a : 0xd2462a, locked ? .95 : .45 + .3 * Math.sin(now / 50)).lineBetween(boss.x, boss.y - 30, ex, ey - 30);
+        fieldPaintFor(this.gfx).stamp('furrow',(boss.x+ex)/2,(boss.y+ey)/2-30,S.length,locked?11:6,this.angle,locked?.95:.62);
+
         if (locked) laneCracks(this.gfx, boss.x, boss.y, this.angle, S.length, S.width, 1 - (this.until - now) / S.lockMs);
         if (now >= this.until) {
           this.state = 'shot'; this.startedAt = now; this.until = now + 160; this.shotLine = { x: boss.x, y: boss.y, a: this.angle }; this.shotFlashUntil = now + 220;
@@ -351,7 +349,7 @@ export class LubuBoss {
     if (now < this.shotFlashUntil) {
       // 贯穿箭的余光：一道暖金细线淡出
       const a = (this.shotFlashUntil - now) / 220, L = this.shotLine;
-      this.gfx.lineStyle(3, 0xfff1c4, a).lineBetween(L.x, L.y - 30, L.x + Math.cos(L.a) * LB.shot.length, L.y + Math.sin(L.a) * LB.shot.length - 30);
+      fieldPaintFor(this.gfx).stamp('arrow',L.x+Math.cos(L.a)*LB.shot.length*(1-a),L.y-30+Math.sin(L.a)*LB.shot.length*(1-a),55,11,L.a,a);
     }
   }
   /** 招式图集帧（起手 0–2 / 拉弓 3 / 刺 4 / 横扫 5 / 下劈 6 / 放箭 7 / 收招 8–11 / 转场 12–13）；乱舞沿用旋转攻击帧。 */
@@ -427,12 +425,7 @@ export class LubuBoss {
   }
   private drawSweep(color: number, alpha: number): void {
     const half = C.sweepAngle * Math.PI / 360;
-    if (!TELEGRAPH_CLASSIC) { groundCracks(this.gfx, this.ox, this.oy, C.sweepRadius, this.telegraphProgress, this.angle, half * 2, 0, this.state === 'sweep'); return; }
-    this.fillCone(this.gfx, color, alpha);
-    this.gfx.lineStyle(2, color, .78);
-    this.gfx.beginPath(); this.gfx.moveTo(this.ox, this.oy);
-    this.gfx.arc(this.ox, this.oy, C.sweepRadius, this.angle - half, this.angle + half, false);
-    this.gfx.closePath(); this.gfx.strokePath();
+    groundCracks(this.gfx,this.ox,this.oy,C.sweepRadius,this.telegraphProgress,this.angle,half*2,0,this.state==='sweep');
   }
   /** Fixed triangle fan avoids rerunning Earcut on a large sector every render. */
   private fillCone(g: Phaser.GameObjects.Graphics, color: number, alpha: number): void {
@@ -452,7 +445,7 @@ export class LubuBoss {
     this.host.hurtTroops?.(x, y, radius, fixedBossDamage(this.host.boss.def, damage), now, angle, arc);
   }
   private hurt(damage: number, now: number): void {
-    if (this.host.player.takeDamage(fixedBossDamage(this.host.boss.def, damage), now)) this.host.scene.cameras.main.flash(90, 180, 40, 40, false);
+    if (this.host.player.takeDamage(fixedBossDamage(this.host.boss.def, damage), now)) battleFlash(this.host.scene, 90, 0xb42828);
   }
   clear(): void { this.whirl?.destroy(); this.whirl = null; this.kit?.clear(); this.ultimate.clear(); this.state = 'approach'; this.energy = 0; this.gfx.clear(); this.slash.setVisible(false); }
   snapshot(): { state: LubuState; phase2: boolean; until: number; progress: number; hitApplied: boolean } {

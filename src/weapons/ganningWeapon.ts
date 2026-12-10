@@ -31,7 +31,7 @@ export const ganningReach = (level: number, tiesuo = 0): number => Math.round(G.
 export const ganningSweepR = (level: number): number => G.sweepR[lv(level)];
 
 interface Fire { x: number; y: number; r: number; until: number; next: number; dmg: number; img: Phaser.GameObjects.Image | null }
-interface Pending { at: number; x: number; y: number; r: number; dmg: number; burst?: { r: number; dmg: number }; second?: boolean }
+interface Pending {cast:WeaponHost; at: number; x: number; y: number; r: number; dmg: number; burst?: { r: number; dmg: number }; second?: boolean }
 interface GnState { hooks: number; hot: number; pulled: number; dashes: number; sweeps: number; bursts: number; raids: number; fires: Fire[]; pending: Pending[]; movingSince: number; wasMoving: boolean }
 const STATE = new WeakMap<Player, GnState>();
 const state = (pl: Player): GnState => { let s = STATE.get(pl); if (!s) { s = { hooks: 0, hot: 0, pulled: 0, dashes: 0, sweeps: 0, bursts: 0, raids: 0, fires: [], pending: [], movingSince: -1, wasMoving: false }; STATE.set(pl, s); } return s; };
@@ -91,16 +91,18 @@ export function ganningBehavior(host: WeaponHost, weapon: WeaponState, dt: numbe
   // 火：每跳伤害、标记着火
   for (const f of st.fires) {
     f.img?.setFrame(Math.floor(time / 90) % 6).setAlpha(Math.min(.85, (f.until - time) / 400));
-    if (time >= f.next) { f.next += G.fire.tickMs; for (const e of host.grid.query(f.x, f.y, f.r + 30)) if (e.active && !e.isSupplySlot && Math.hypot(e.x - f.x, e.y - f.y) <= f.r + e.radius) { if (e.kind === 'boss') { if (time - (BOSS_FIRE_AT.get(e) ?? -1e9) < G.fire.tickMs) continue; BOSS_FIRE_AT.set(e, time); } host.hitEnemy(e, f.dmg, time, 'fire'); e.p3BurnUntil = time + G.fire.burnMarkMs; } }
+    if (time >= f.next) { f.next += G.fire.tickMs; for (const e of host.grid.query(f.x, f.y, f.r + 30)) if (e.active && !e.isSupplySlot && Math.hypot(e.x - f.x, e.y - f.y) <= f.r + e.radius) { if (e.kind === 'boss') { if (time - (BOSS_FIRE_AT.get(e) ?? -1e9) < G.fire.tickMs) continue; BOSS_FIRE_AT.set(e, time); } host.hitEnemy(e, f.dmg, time, 'fire','secondary'); e.p3BurnUntil = time + G.fire.burnMarkMs; } }
   }
   for (const f of st.fires) if (time >= f.until) f.img?.destroy();
   st.fires = st.fires.filter(f => time < f.until);
   // 延后的横扫（拉过来 / 扑过去之后）
-  for (const p of st.pending) if (time >= p.at) sweep(host, st, p.second ? pl.x : p.x, p.second ? pl.y : p.y, p.r, p.dmg, time, p.burst);
+  for (const p of st.pending) if (time >= p.at) sweep(p.cast, st, p.second ? pl.x : p.x, p.second ? pl.y : p.y, p.r, p.dmg, time, p.burst);
   st.pending = st.pending.filter(p => time < p.at);
 
   weapon.cooldownLeft -= dt;
   if (weapon.cooldownLeft > 0) return;
+
+  host=host.beginAttack?.()??host;
   const reach = ganningReach(weapon.level, g.masteries.tiesuo ?? 0) * pl.passive.rangeMultiplier('jinfan_gou');
   const target = smartTarget(host, Math.min(G.range * reach / G.reach[0], reach));
   if (!target) return;
@@ -129,12 +131,12 @@ export function ganningBehavior(host: WeaponHost, weapon: WeaponState, dt: numbe
     pl.knockUp(time, G.jieying.dashMs, ux * to, uy * to, true); pl.invulnUntil = Math.max(pl.invulnUntil, time + G.jieying.invulnMs); st.dashes++;
     playSheet(s, 'fx_flank_streak', ax + ux * to / 2, ay + uy * to / 2 - 6, { size: to + 60, sizeH: 70, ms: 260, depth: 41, add: true, rotation: Math.atan2(uy, ux), tint: 0xffd0a0, name: 'gn-dash' });
     const lx = ax + ux * to, ly = ay + uy * to;
-    st.pending.push({ at: time + G.jieying.dashMs + 10, x: lx, y: ly, r: r * G.jieying.rMul, dmg: base * G.sweepMul * k });
-    if (final) st.pending.push({ at: time + G.jieying.dashMs + G.jieying.secondDelayMs, x: lx, y: ly, r: r * G.jieying.rMul, dmg: base * G.sweepMul * k, second: true });
+    st.pending.push({cast:host, at: time + G.jieying.dashMs + 10, x: lx, y: ly, r: r * G.jieying.rMul, dmg: base * G.sweepMul * k });
+    if (final) st.pending.push({cast:host, at: time + G.jieying.dashMs + G.jieying.secondDelayMs, x: lx, y: ly, r: r * G.jieying.rMul, dmg: base * G.sweepMul * k, second: true });
     playSheet(s, 'fx_windstep_burst', lx, ly + 6, { size: r * 2, ms: 380, depth: 40, add: true, name: 'gn-land' });
   } else {
     const burst = yexi && burning ? { r: G.yexi.r * (final ? G.yexi.finalRMul : 1), dmg: base * G.yexi.mul * k } : undefined;
-    st.pending.push({ at: time + G.pullMs + 20, x: pl.x, y: pl.y, r, dmg: base * G.sweepMul * kk, burst, second: true });
+    st.pending.push({cast:host, at: time + G.pullMs + 20, x: pl.x, y: pl.y, r, dmg: base * G.sweepMul * kk, burst, second: true });
   }
   weapon.cooldownLeft = Math.max(.3, GANNING_DEF.cooldown(weapon.level, pl.stats) / g.attackSpeedMultiplier(time));
 }

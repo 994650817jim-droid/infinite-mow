@@ -17,7 +17,7 @@ interface Host {
 /**
  * 关卡目标（data/objectives.ts）：歼敌 / 摧毁 / 坚守（2-2 伤兵车护送 2026-11-17 用户要求去掉）。目标完成即 done（GameScene 据此让首领出阵），
  * 军旗被夺判 failed，超过 limit 秒未完成由 GameScene 判时间耗尽。
- * 摧毁目标用战场物件（敌营）的命中、碰撞与破坏特效，第一章祭坛换成张宝祭坛图；军旗为程序绘制的过渡造型。
+ * 摧毁目标用战场物件（敌营）的命中、碰撞与破坏特效，第一章祭坛换成张宝祭坛图。
  */
 export class StageObjectives {
   done = false; failed = false;
@@ -84,9 +84,9 @@ export class StageObjectives {
     }
   }
   private buildFlag(): void {
-    this.hp = HD.hp; const p = this.h.player, g = this.h.scene.add.graphics();
-    g.lineStyle(3, 0x3a2716).lineBetween(0, 0, 0, -70); g.fillStyle(0xb02a22).fillRect(0, -70, 34, 24); g.fillStyle(0x000000, .25).fillEllipse(0, 2, 40, 12);
-    this.cart = this.h.scene.add.container(p.x, p.y - 40, [g]).setName('stage-hold-flag');
+    this.hp = HD.hp;
+    const p = this.h.player, flag = this.h.scene.add.image(0, 0, 'war_flag').setOrigin(.32, 1).setDisplaySize(51, 75);
+    this.cart = this.h.scene.add.container(p.x, p.y - 40, [flag]).setName('stage-hold-flag');
     this.bar = this.h.scene.add.graphics();
     this.tag = worldText(this.h.scene, 0, 0, '军旗', 13, '#ffe1a0').setOrigin(.5).setStroke('#1a120b', 3);
   }

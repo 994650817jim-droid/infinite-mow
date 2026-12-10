@@ -118,6 +118,8 @@ export function mengdeBehavior(host: WeaponHost, weapon: WeaponState, dt: number
   }
   weapon.cooldownLeft -= dt;
   if (weapon.cooldownLeft > 0) return;
+
+  host=host.beginAttack?.()??host;
   const reach = mengdeReach(weapon.level) * pl.passive.rangeMultiplier('yitian_jian');
   // 只挑剑够得着的（2026-11-20 P3 孙权同款修）：原来按 MD.range 170 找「最密处」，挑中够不着的那个时整把剑卡住不砍身边的兵
   const target = meleeTarget(host, reach);

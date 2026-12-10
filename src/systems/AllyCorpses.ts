@@ -25,7 +25,7 @@ export class AllyCorpses {
     const x = sprite?.x ?? u.x, y = sprite?.y ?? u.y, mirror = u.facingX < 0, def = DEATH_FRAMES[u.kind];
     let c = this.pool.find(p => !p.active);
     if (!c) {
-      if (this.pool.length < MAX_CORPSES) { c = {image: this.scene.add.image(0, 0, '__DEFAULT'), start: 0, active: false, frames: null, key: '', fallback: false, scale: 1, baseAlpha: 1}; this.pool.push(c); }
+      if (this.pool.length < MAX_CORPSES) { c = {image: this.scene.add.image(0, 0, 'shu_swordsman_walk_sheet', 'down_0').setVisible(false), start: 0, active: false, frames: null, key: '', fallback: false, scale: 1, baseAlpha: 1}; this.pool.push(c); }
       else c = this.pool.reduce((a, b) => a.start <= b.start ? a : b); // 最旧的让位
     }
     const art = def && this.scene.textures.exists(def.texture);
@@ -37,8 +37,10 @@ export class AllyCorpses {
       c.scale = shownH / h0;
       c.image.setTexture(def.texture, c.frames[0]).setOrigin(.5, 114 / 128).setFlipX(mirror).setRotation(0).clearTint();
     } else {
-      c.key = sprite?.texture.key ?? '__DEFAULT'; c.frames = null; c.scale = sprite?.scaleY ?? 1;
-      c.image.setTexture(c.key, sprite?.frame.name).setOrigin(.5, .9).setFlipX(sprite?.flipX ?? false).setRotation(0).setTint(0x8a8a8a);
+      const walk = u.def.walkVisual;
+      c.key = sprite?.texture.key ?? (walk && this.scene.textures.exists(walk.texture) ? walk.texture : 'shu_swordsman_walk_sheet');
+      c.frames = null; c.scale = sprite?.scaleY ?? walk?.scale ?? .5;
+      c.image.setTexture(c.key, sprite?.frame.name ?? 'down_0').setOrigin(.5, .9).setFlipX(sprite?.flipX ?? false).setRotation(0).setTint(0x8a8a8a);
     }
     c.image.setPosition(x, y + (art ? 0 : 0)).setScale(c.scale).setAlpha(1).setVisible(true).setDepth(DEPTH.ground + 3 + y / 100000);
   }

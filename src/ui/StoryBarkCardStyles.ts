@@ -9,6 +9,7 @@
  * 手绘件：public/assets/ui/barkcard/brush.png（ChatGPT 透明底出图）、inkbloom.png（UI 会话的墨迹扩散转透明底；2026-11-20 起卡片不再用），tools/build-barkcard-ui.mjs 生成。
  */
 import Phaser from 'phaser';
+import {translate} from '../i18n/language';
 import { HEADING_FONT } from '../config';
 import { SURRENDER_DEFS } from '../data/surrender';
 
@@ -98,7 +99,7 @@ export function buildCinematic(s: Phaser.Scene, l: In, W: number, margin: number
   const sealT = txt(s, seal.x, seal.y + 1, f.seal, big ? 20 : 16, '#8a1a10').setOrigin(.5);
   const tt = txt(s, tx + 2, big ? 38 : 34, titleOf(l.id) || (ally ? '义军' : ''), big ? 16 : 13, '#eadcbd', { stroke: '#120a04', strokeThickness: 4 }).setName('story-bark-card-title');
   // 台词：在文字栏里换行；笔刷带只铺文字栏，高度跟着台词。先用全文量高度，再清空逐字打出
-  const full = cnPunct(l.text), fs0 = big ? 17 : 15;
+  const full = cnPunct(translate(l.text)), fs0 = big ? 17 : 15;
   const say = txt(s, tx + 4, 0, full, fs0, '#fff1d0', { wordWrap: { width: tw, useAdvancedWrap: true }, lineSpacing: 3 }).setShadow(0, 2, '#000000', 4, false, true).setName('story-bark-card-text');
   if (say.height > (big ? 80 : 66)) say.setFontSize(fs0 - 2);
   const sy = big ? 62 : 56, sh = Math.max(big ? 60 : 52, say.height + 24), h = sy + sh, y0 = place ? place.bottom - h : 290;

@@ -86,6 +86,10 @@ export class StagePhaseRunner {
   }
 
   private ring(n: number, r: number, jitter = 0): Array<{ x: number; y: number }> {
+    // 伏兵 / 大军 / 精锐小队不刷进画面里（2026-12-11 用户：「第一关有一波突然刷在很近」）：
+    // 固定 380–420px 在电脑版大画面、镜头拉远后落在屏幕内，改为至少到镜头可见范围对角线外 40px。
+    const v = this.h.scene.cameras.main.worldView;
+    if (v.width > 0) r = Math.max(r, Math.hypot(v.width, v.height) / 2 + 40);
     const P = this.h.player(), a0 = Math.random() * Math.PI * 2;
     return Array.from({ length: n }, (_, i) => { const a = a0 + i / n * Math.PI * 2 + (Math.random() - .5) * jitter; return { x: P.x + Math.cos(a) * r, y: P.y + Math.sin(a) * r }; });
   }

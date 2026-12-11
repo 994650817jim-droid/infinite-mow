@@ -232,29 +232,22 @@ function spearContact(shot: SpearShot, enemy: Enemy): { reach: number; contact: 
     y: shot.sy + shot.dirY * reach + shot.dirX * edge - SPEAR_LIFT } };
 }
 
-function drawZhaoyunThrust(shot: SpearShot, reach: number, age: number): void {
-  const ready = Math.min(23, reach * .45);
-  let tip = ready, heel = -14, alpha = .92;
-  if (age < .034) {
-    // Draw the weapon hand back during the first two poses.
-    const pull = age / .034;
-    tip += 7 * (1 - pull);
-    heel -= 8 * pull;
-  } else if (age < SPEAR_HIT_TIME) {
-    const t = (age - .034) / (SPEAR_HIT_TIME - .034);
-    tip += (reach - ready) * t * t;
-    heel = -22 + 25 * t;
-  } else {
-    // Briefly hold contact even if the update crosses the release time by a frame.
-    const back = Math.min(1, Math.max(0, (age - .112) / .115));
-    tip = reach + (ready - reach) * back;
-    heel = 3 - 17 * back;
-    alpha = 1 - back * .85;
-  }
-  tip = Math.min(tip, shot.thrust?.clearLength ?? shot.len);
-  const length = Math.max(1, tip - heel), middle = tip - length / 2;
+/**
+ * 赵云出枪的画法。2026-12-11 用户：「武器看不到攻击」——12-09 版只画一根约 7px 宽、只伸到敌人身前的细枪，几乎看不见；
+ * 改回原来整杆长枪伸出 → 停在最远 → 收回的画法（宽度、时长同旧版），只保留新版的两点：枪尖不穿过障碍（clearLength）、和命中点同高（SPEAR_LIFT）。
+ * 命中判定不在这里，不受影响。
+ */
+function drawZhaoyunThrust(shot: SpearShot, _reach: number, age: number): void {
+  const len = Math.min(shot.len, shot.thrust?.clearLength ?? shot.len);
+  const extend = Math.min(1, Math.max(0, (age - .018) / .054));
+  const ease = 1 - Math.pow(1 - extend, 3);
+  const retract = Math.min(1, Math.max(0, (age - .098) / .142));
+  const curLen = Math.max(1, len * (age < .098 ? .18 + .82 * ease : 1 - .58 * retract));
+  const handOffset = age < .098 ? -8 * (1 - ease) : -18 * retract;
+  const alpha = age < .018 ? .55 : age < .12 ? 1 : Math.max(0, 1 - (age - .12) / .12);
+  const middle = handOffset + curLen / 2;
   shot.img.setVisible(true).setPosition(shot.sx + shot.dirX * middle, shot.sy - SPEAR_LIFT + shot.dirY * middle)
-    .setDisplaySize(length, Math.min(shot.width, 7 + length * .11)).setAlpha(alpha);
+    .setDisplaySize(curLen, shot.width * (1 + .12 * (1 - retract))).setAlpha(alpha);
 }
 
 /** 武器行为：保持旧版判定、视觉与音效不变，不做玩法改动。 */

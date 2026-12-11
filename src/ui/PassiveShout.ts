@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { DEPTH, HEADING_FONT } from '../config';
 import type { CharacterId } from '../data/characters';
 import type { CharacterPassives } from '../systems/CharacterPassives';
+import { isEnglish } from '../i18n/language';
 
 /**
  * 被动满层战吼：被动刚攒满（下一击要强化）的那一刻，武将「喊」出一句台词。
@@ -23,7 +24,8 @@ export const WAR_CRY_HOLD_MS = 1200;
  * 落定后一抖，停 WAR_CRY_HOLD_MS 后上浮淡出；跟着 body 走。scale：随从说话用 0.7。不压顶部 HUD（离屏幕顶部至少 topMargin）。
  */
 export function warCryText(sc: Phaser.Scene, line: string, color: string, x: number, y: number, body?: { active: boolean; x: number; y: number }, scale = 1, name = 'passive-shout', topMargin = 110): Phaser.GameObjects.Container {
-  const tw = sc.tweens, chars = [...line], size = Math.round(20 * scale), gap = size * .98, w = (chars.length - 1) * gap, stagger = 35, pop = 120;
+  // 英文版：翻译只认整句，逐字拆开后每个汉字都翻不出来、喊出来还是中文（2026-12-11 用户反馈）→ 英文整句作一块砸下。
+  const tw = sc.tweens, chars = isEnglish() ? [line] : [...line], size = Math.round(20 * scale), gap = size * .98, w = (chars.length - 1) * gap, stagger = 35, pop = 120;
   // 外层跟着武将走（马超喊完马上冲锋，字不能留在原地），内层 box 负责砸字、抖动、上浮
   const holder = sc.add.container(x, y).setDepth(DEPTH.dmgText + 3).setName(name);
   const lift = -78 * (scale < 1 ? .9 : 1), cam = sc.cameras.main;

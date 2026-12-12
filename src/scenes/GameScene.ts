@@ -4035,7 +4035,7 @@ export class GameScene extends Phaser.Scene {
       const exit=this.pausePanel.getByName('pause-exit') as Phaser.GameObjects.Text|null;
       exit?.setData('confirm',false).setText(IS_DESKTOP?'撤退':'返回选将').setColor('#b5c4b2').setScale(1);
       (this.pausePanel.getByName('pause-menu') as Phaser.GameObjects.Text|null)?.setData('confirm',false).setText('返回主菜单').setColor('#b5c4b2').setScale(1);
-      if(this.pauseKeysText?.getData('warn')){this.pauseKeysText.setData('warn',false).setColor('#7f9987');this.refreshInputHints();}
+      if(this.pauseKeysText?.getData('warn')){this.pauseKeysText.setData('warn',false).setColor('#7f9987').setScale(1);this.refreshInputHints();}
     }
     if (this.resultPanel) this.resultPanel.setVisible(mode === 'result');
     // 告捷：按进度补查武将来投（第一章通关诸葛亮、白门楼 / 三英战吕布貂蝉……），揭幕压在结算上面
@@ -4363,8 +4363,17 @@ export class GameScene extends Phaser.Scene {
   private layoutSettingsPanel(o: { panelG: Phaser.GameObjects.Graphics; panel: Phaser.GameObjects.Rectangle; pauseTitle: Phaser.GameObjects.Text; pauseHint: Phaser.GameObjects.Text; resume: Phaser.GameObjects.Image; resumeText: Phaser.GameObjects.Text; bgmRow: Phaser.GameObjects.GameObject[]; sfxRow: Phaser.GameObjects.GameObject[]; buildLink: Phaser.GameObjects.Text; bagLink: Phaser.GameObjects.Text; exit: Phaser.GameObjects.Text; keys: Phaser.GameObjects.Text }): void {
     const W = GAME_WIDTH, H = GAME_HEIGHT, pw = 780, ph = 515, top = (H - ph) / 2, cx = W / 2, lx = cx - 200, rx = cx + 165;
     o.panelG.clear(); lqSheet(o.panelG, cx - pw / 2, top, pw, ph); o.panel.setSize(pw, ph).setPosition(cx, H / 2); if (o.panel.input) o.panel.input.hitArea.setTo(0, 0, pw, ph);
+    if (TOUCH_LANDSCAPE) {
+      const g=o.panelG;
+      for(let n=0;n<20;n++) g.fillStyle(0x864121,.22*(1-n/20)).fillRect(92,top+4+n*5,776,5);
+      g.lineStyle(1,0xc8a065,.48).strokeRect(97,top+8,766,ph-16);
+      for(const dx of [1,-1]) for(const dy of [1,-1]){
+        const x=cx-383*dx,y=H/2-(ph/2-8)*dy;
+        g.lineStyle(2,0xf0d088,.85).lineBetween(x,y,x+dx*26,y).lineBetween(x,y,x,y+dy*26);
+      }
+    }
     o.pauseTitle.setText('军中设置').setFontFamily(TITLE_FONT).setFontSize(30).setColor('#efd399').setStroke('#120904', 4).setPosition(cx, top + 36);
-    o.pauseHint.setText('战斗已暂停').setFontFamily(FONT).setColor('#b9a57a').setPosition(cx, top + 68);
+    o.pauseHint.setText('战斗已暂停').setFontSize(TOUCH_LANDSCAPE ? 16 : 13).setFontFamily(FONT).setColor('#b9a57a').setPosition(cx, top + 68);
     const div = this.add.graphics().setScrollFactor(0); div.lineStyle(1, 0xc9a96a, .35).lineBetween(cx - 30, top + 92, cx - 30, top + ph - 58); this.pausePanel.add(div);
     // 左栏：动作
     // 2026-11-17 用户「这里不需要属性点，行囊，因为战斗界面有」：左栏只留 继续战斗（大）/ 查看构筑 / 撤退
@@ -4399,7 +4408,7 @@ export class GameScene extends Phaser.Scene {
     // 右栏底部：重看新手引导 / 快捷键（漆金次要钮）
     const fy = top + ph - 32, line = this.add.graphics().setScrollFactor(0); line.lineStyle(1, 0xc9a35e, .35).lineBetween(sx + 6, fy - 24, sx + sw - 6, fy - 24); this.pausePanel.add(line);
     const footBtn = (t: Phaser.GameObjects.Text, x: number, w: number): void => { t.setOrigin(.5).setPosition(x, fy).setFontFamily(HEADING_FONT).setFontSize(14).setScrollFactor(0); const sk = lqSkin(this, t, t, () => ({ w, h: 32 }), { tone: 'quiet' }); lqHitBox(t, w, 32); sk.gfx.setScrollFactor(0); this.pausePanel.add([sk.gfx, t]); };
-    footBtn(tutorialReplayLink(this, 0, 0), sx + 8 + 80, 160);
+    footBtn(tutorialReplayLink(this, 0, 0), TOUCH_LANDSCAPE ? sx+sw/2 : sx + 8 + 80, TOUCH_LANDSCAPE ? 210 : 160);
     if (!USE_JOYSTICK) footBtn(hotkeySettingsLink(this, 0, 0, DEPTH.overlay + 40), sx + 8 + 160 + 10 + 48, 96);
   }
 
@@ -6073,18 +6082,20 @@ export class GameScene extends Phaser.Scene {
       // 2026-11-17 用户「返回营寨改成撤退，然后回到大地图」：电脑版撤退 → 回滚本场所得 → 天下地图（天下未开时回主页）
       const toMap=d&&worldUnlocked();
       if(exit.getData('confirm'))this.leaveBattle(toMap?'WorldMapScene':d?'MenuScene':this.worldCampaign&&worldUnlocked()?'CityScene':'MenuScene',toMap?'WorldMapScene':null);
-      else{exit.setData('confirm',true).setText(d?'撤退？退出后本场获得的等级与资源不保留，确定？':'退出后本场获得的等级与资源不保留，确定？').setColor('#e7b68e');if(!d)armPauseChip(exit,'返回选将？本场获得的等级与资源不保留');}
+      else{exit.setData('confirm',true).setText(d?'撤退？退出后本场获得的等级与资源不保留，确定？':'退出后本场获得的等级与资源不保留，确定？').setColor('#e7b68e');if(!d||TOUCH_LANDSCAPE)armPauseChip(exit,TOUCH_LANDSCAPE?'退出后本场获得的等级与资源不保留，确定？':'返回选将？本场获得的等级与资源不保留');}
     });
     // 2026-11-18 用户「返回主菜单按钮，三处都加」：撤退旁加「返回主菜单」，点一次待确认、再点执行；回滚规则与撤退同一条路（leaveBattle），最后进主页
     const toMenu=this.add.text(cx,top+ph-66,'返回主菜单',warText(16,'#b5c4b2')).setOrigin(.5).setPadding(24,10).setInteractive({useHandCursor:true}).setName('pause-menu');
-    toMenu.on('pointerdown',()=>{if(toMenu.getData('confirm'))this.leaveBattle('MenuScene','MenuScene');else toMenu.setData('confirm',true).setText('返回主菜单？本关进度不保留').setColor('#e7b68e');if(!d)armPauseChip(toMenu,'返回主菜单？本关进度不保留');});
+    toMenu.on('pointerdown',()=>{if(toMenu.getData('confirm'))this.leaveBattle('MenuScene','MenuScene');else toMenu.setData('confirm',true).setText('返回主菜单？本关进度不保留').setColor('#e7b68e');if(!d||TOUCH_LANDSCAPE)armPauseChip(toMenu,'返回主菜单？本关进度不保留');});
     // 手机：撤退与返回主菜单并排（各占半宽）；待确认时半宽小牌只写「再点确认」，完整提示写到底下整行（另一块牌复原，底行只说一件事）
-    const armPauseChip=(t:Phaser.GameObjects.Text,warn:string):void=>{const o=t===exit?toMenu:exit;o.setData('confirm',false).setText(o===exit?(IS_DESKTOP?'撤退':'返回选将'):'返回主菜单').setColor('#b5c4b2');t.setText('再点确认');this.pauseKeysText?.setData('warn',true).setText(warn).setColor('#e7b68e');};
+    const armPauseChip=(t:Phaser.GameObjects.Text,warn:string):void=>{const o=t===exit?toMenu:exit;o.setData('confirm',false).setText(o===exit?(IS_DESKTOP?'撤退':'返回选将'):'返回主菜单').setColor('#b5c4b2');t.setText('再点确认');keys.setData('warn',true).setText(warn).setColor('#e7b68e');if(TOUCH_LANDSCAPE)keys.setScale(Math.min(1,300/keys.width));};
     if(!d){const half=(pw-120)/2-6;exit.setX(cx-half/2-6);toMenu.setX(cx+half/2+6);}
     const keys=this.pauseKeysText=this.add.text(cx,top+ph-22,!USE_JOYSTICK?'Esc / P 继续战斗':'战斗已冻结 · 点击「继续战斗」恢复',warText(12,'#7f9987')).setOrigin(.5);
     // 暂停菜单里的文字入口改为漆金小牌：有底板、悬停 / 按下态，命中区与底板一致
     const pauseSkins=([[this.attributePauseText,pw-120,30],[bagLink,pw-120,32],[buildLink,pw-120,32],[exit,d?pw-120:(pw-120)/2-6,36],[toMenu,d?pw-120:(pw-120)/2-6,36]] as const).map(([t,w,h])=>{
-      const skin=lqSkin(this,t,t,()=>({w,h}),{tone:'quiet'});lqHitBox(t,w,h);return skin;}),pauseChips=pauseSkins.map(k=>k.gfx);
+      const height=TOUCH_LANDSCAPE?48:h;
+      if(TOUCH_LANDSCAPE)t.setFontSize(18);
+      const skin=lqSkin(this,t,t,()=>({w,h:height}),{tone:'quiet'});lqHitBox(t,w,height);return skin;}),pauseChips=pauseSkins.map(k=>k.gfx);
     this.pausePanel.add([pauseDim,panelG,panel,pauseTitle,pauseHint,...pauseChips,resume,resumeText,...bgmRow,...sfxRow]);
     this.pausePanel.add(this.attributePauseText);this.pausePanel.bringToTop(bagLink);this.pausePanel.bringToTop(buildLink);this.pausePanel.add([exit,toMenu,keys]);
     if (d) { this.layoutSettingsPanel({ panelG, panel, pauseTitle, pauseHint, resume, resumeText, bgmRow, sfxRow, buildLink, bagLink, exit, keys }); toMenu.setPosition(exit.x, exit.y + 56).setFontFamily(HEADING_FONT); for (const k of pauseSkins) k.repaint(); } // 底板跟着按钮挪到左栏

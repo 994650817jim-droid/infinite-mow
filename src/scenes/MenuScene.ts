@@ -11,6 +11,7 @@ import { iffOutlineEnabled, setIffOutline, warmIffTextures } from '../systems/If
 import { DEATHFX_LABEL, deathFxSetting, setDeathFx, type DeathFxSetting, OUTLINE_LABEL, cycle, outlineMode, setOutlineMode, shakeLevel, setShakeLevel, SHAKE_LABEL, type ShakeLevel, WIDTH_LABEL, outlineWidth, setOutlineWidth, DAMAGE_LABEL, damageNumbers, setDamageNumbers, SCALE_LABEL, renderScaleSetting, setRenderScaleSetting, type DamageNumbers, type RenderScaleSetting, STORY_LABEL, storyMode, setStoryMode, OPENING_LABEL, openingMode, setOpeningMode, type OpeningMode } from '../systems/BattleSettings';
 import {uiSfx} from '../systems/Sfx';
 import {GameCodex} from '../ui/GameCodex';
+import { PhoneHero, goldRule, phoneIcon } from '../ui/PhoneArt';
 import {HeroWarCard} from '../ui/HeroWarCard';
 import {CampaignChronicle} from '../ui/CampaignChronicle';
 import {attachHomeVideo} from '../ui/HomeVideo';
@@ -30,7 +31,7 @@ import { CHARACTERS, HOME_ART_HEROES, type RunConfig } from '../data/characters'
 import { CHARACTER_PASSIVES } from '../data/passives';
 import { WEAPON_META,weaponName } from '../data/upgrades';
 import { chapterOneCleared, chapterUnlocked, isChapterTestRun } from '../systems/ChapterProgress';
-import { FONT, TITLE_FONT, HEADING_FONT, GAME_HEIGHT as H, GAME_WIDTH as W, IS_DESKTOP as D, USE_JOYSTICK, switchLayout } from '../config';
+import { FONT, TITLE_FONT, HEADING_FONT, GAME_HEIGHT as H, GAME_WIDTH as W, IS_DESKTOP as D, USE_JOYSTICK, TOUCH_LANDSCAPE as phone, switchLayout } from '../config';
 import { lqDivider, lqFloat, lqHitBox, lqPanel, lqSkin } from '../ui/LacquerKit';
 import { buildSettingsPanel, type SettingSpec } from '../ui/SettingsPanel';
 import {isEnglish,switchLanguage} from '../i18n/language';
@@ -62,6 +63,7 @@ export class MenuScene extends Phaser.Scene {
   private compactHome=false;
   private heroModal?:Phaser.GameObjects.Container;
   private homeCard?:HeroWarCard;
+  private phoneHero?:PhoneHero;
   private heroPicker?:HomeHeroPicker;private heroEntryPaint?:(state?:string)=>void;
   private homeBackground?:Phaser.GameObjects.Image;
   private homePortrait?:Phaser.GameObjects.Image;
@@ -103,7 +105,7 @@ export class MenuScene extends Phaser.Scene {
     // 天下地图点选的关卡（黄巾 / 讨董）；乱世难度只对从地图出征有效
     const worldStage=Number(this.registry.get('selectedWorldStage'));if(!fromWorld)this.registry.remove('hardChapter');
     const expanded=fromWorld||this.registry.get('menuChapterPicker')===true||((params.has('autostart')||params.has('perf'))&&params.has('chapter'));
-    this.registry.remove('menuChapterPicker');this.compactHome=!expanded;this.homeCard=undefined;this.heroPicker=undefined;this.heroEntryPaint=undefined;this.heroModal=undefined;this.homePortrait=undefined;this.homeBackground=undefined;
+    this.registry.remove('menuChapterPicker');this.compactHome=!expanded;this.homeCard=undefined;this.phoneHero=undefined;this.heroPicker=undefined;this.heroEntryPaint=undefined;this.heroModal=undefined;this.homePortrait=undefined;this.homeBackground=undefined;
     const requested = getChapter(this.registry.get('selectedWorldChapter') ?? params.get('chapter') ?? (chapterOneCleared()?'hulao':saved?.chapter)).id;
     const west=Number(this.registry.get('selectedWorldStage')??params.get('westStage')??(isChapterTestRun()&&requested==='hulao'?params.get('stage'):undefined)??this.selectedWestStage);
     this.registry.remove('selectedWorldStage');if([1,2,3].includes(west)&&(dongzhuoStageUnlocked(west)||isChapterTestRun()))this.selectedWestStage=west as YellowStage;
@@ -201,21 +203,28 @@ export class MenuScene extends Phaser.Scene {
     const epicBackground='epic_bg_'+(this.selectedChapter==='hulao'?'dongzhuo':'huangjin')+'_'+(D?'desktop':'mobile');
     const bg=this.add.image(W/2,H/2,this.textures.exists(epicBackground)?epicBackground:'rest_camp');bg.setScale(Math.max(W/bg.width,H/bg.height));this.homeBackground=bg;bg.setDepth(-2);this.ensureHomeArt();if(this.selectedChapter==='huangjin')attachHomeVideo(this,W,H);
     const shade=this.add.graphics();shade.fillStyle(0x100b08,.14).fillRect(0,0,W,H);for(let y=0;y<H;y+=8){const a=y<H*.24?.36*(1-y/(H*.24)):y>H*.55?.82*(y-H*.55)/(H*.45):0;if(a>0)shade.fillStyle(0x100b08,a).fillRect(0,y,W,8);}
-    if(D){const titleShade=this.add.graphics();for(let i=0;i<40;i++){const k=i/40;titleShade.fillStyle(0x0f0a06,.02+k*.012).fillEllipse(230,92,430*(1-k*.8),150*(1-k*.8));}}
+    if(D&&!phone){const titleShade=this.add.graphics();for(let i=0;i<40;i++){const k=i/40;titleShade.fillStyle(0x0f0a06,.02+k*.012).fillEllipse(230,92,430*(1-k*.8),150*(1-k*.8));}}
     // 2026-11-17 用户定水墨标题字（「这个可以」）：assets/ui/title_wordmark.webp（tools/logo-wordmark.mjs HALO=1 排出，带米色晕光，深底上也看得清）；缺图时退回文字标题
+    const lossWarn=isChapterTestRun()?'':alertLossWarning();
+    const focusX=phone?664:D?W*.73:W/2;
+    if(phone){
+      const lines=this.add.graphics();
+      if(!lossWarn)goldRule(lines,focusX,229,171);
+      goldRule(lines,focusX,428,230);
+    }
     if(isEnglish()){
-      text(D?230:W/2,D?34:91+this.padY,'THREE KINGDOMS',D?15:12,'#e6c88c').setLetterSpacing(3);
-      text(D?230:W/2,D?68:117+this.padY,'Endless War',D?43:31,'#efd399').setFontFamily('Georgia, serif').setShadow(0,2,'#130a05',3,true,true).setName('home-title-wordmark');
-    }else if(this.textures.exists('title_wordmark')){const tw=D?240:140,tm=this.add.image(D?230:W/2,D?64:108+this.padY,'title_wordmark').setName('home-title-wordmark');tm.setScale(tw/tm.width);this.textures.get('title_wordmark').setFilter(Phaser.Textures.FilterMode.LINEAR);}
+      text(phone?focusX:D?230:W/2,phone?100:D?34:91+this.padY,'THREE KINGDOMS',phone?20:D?15:12,'#e6c88c').setLetterSpacing(3);
+      text(phone?focusX:D?230:W/2,phone?161:D?68:117+this.padY,'Endless War',phone?60:D?43:31,'#efd399').setFontFamily('Georgia, serif').setShadow(0,2,'#130a05',3,true,true).setName('home-title-wordmark');
+    }else if(this.textures.exists('title_wordmark')){const tw=phone?376:D?240:140,tm=this.add.image(phone?focusX:D?230:W/2,phone?137:D?64:108+this.padY,'title_wordmark').setName('home-title-wordmark');tm.setScale(tw/tm.width);this.textures.get('title_wordmark').setFilter(Phaser.Textures.FilterMode.LINEAR);}
     else{text(D?230:W/2,D?22:84+this.padY,'三  国',D?26:20,'#e6c88c').setFontFamily(TITLE_FONT).setLetterSpacing(10).setShadow(0,2,'#130a05',2,true,true);
     text(D?230:W/2,D?58:112+this.padY,'乱世千军',D?52:36,'#efd399').setFontFamily(TITLE_FONT).setLetterSpacing(4).setShadow(0,3,'#130a05',2,true,true);}
     const west=this.selectedChapter==='hulao',save=loadWorld(),info=west?DONGZHUO_STAGES[this.selectedWestStage-1]:YELLOW_STAGES[this.selectedStage-1];
     // 2026-11-17 用户「不需要太多字」：电脑版去掉标题下题词、右侧章名 / 关名 / 简介（点「匡扶汉室」进章节选择看进度）
     if(!D)text(W/2,148+this.padY,west?'汉末烽烟 · 诸侯并起，挥师讨董':'苍天已乱 · 黄巾四起，义军初兴',16,'#d0bea1').setShadow(0,1,'#0b0604',4,true,true);
-    const language=text(12,D?17:22+this.padY,isEnglish()?'简体中文':'English',14,'#f4dfb5')
+    const language=text(phone?20:12,phone?37:D?17:22+this.padY,isEnglish()?'简体中文':'English',phone?18:14,'#f4dfb5')
       .setOrigin(0,.5).setPadding(9,8).setBackgroundColor('#281d15').setName('home-language').setInteractive({useHandCursor:true});
     language.on('pointerup',()=>switchLanguage(isEnglish()?'zh':'en'));
-    const cx=D?W*.73:W/2;
+    const cx=focusX;
     if(!D){const readingShade=this.add.graphics();for(let i=0;i<48;i++){const t=i/48;readingShade.fillStyle(0x0f0c09,.018+t*.01).fillEllipse(cx,D?160:758+this.padY,(D?440:W-12)*(1-t*.85),(D?230:176)*(1-t*.85));}if(D){readingShade.lineStyle(1,0xc9a66a,.45).lineBetween(cx-110,178,cx-12,178).lineBetween(cx+12,178,cx+110,178).fillStyle(0xd8b676,.8).fillRect(cx-4,174,8,8);}
     text(cx,D?104:26+this.padY,west?'第二章 · 讨伐董卓':'第一章 · 黄巾之乱',15,'#e4c38d');
     text(cx,D?142:63+this.padY,isChapterTestRun()?`${west?'2':'1'}-${west?this.selectedWestStage:this.selectedStage}  ${info.name}`:info.name,D?31:33,'#f4dfb5').setShadow(0,2,'#0b0604',4,true,true);
@@ -224,23 +233,24 @@ export class MenuScene extends Phaser.Scene {
     this.homeCard=new HeroWarCard(this,D?80:104,D?127:180+this.padY,D?300:332,D?321:410);this.homeCard.setSelected(true);if(D)this.homeCard.setCompact(true);this.homeCard.root.setName('current-hero-card');
     // 点击武将卷轴直接打开“更换武将”（原为折叠卡片，卷轴折叠态显示破碎，已取消）。
     // 点击卷轴：收起/展开（状态保留到返回首页）；更换武将只走下方按钮
-    const startFolded=this.registry.get('heroCardFolded')===true;if(startFolded)this.homeCard.setFolded(true);
+    if(phone)this.phoneHero=new PhoneHero(this,this.homeCard);
+    const startFolded=!phone&&this.registry.get('heroCardFolded')===true;if(startFolded)this.homeCard.setFolded(true);
     this.homePortrait=this.homeCard.art;this.heroName=this.homeCard.name;this.weapon=this.homeCard.weapon;
     this.passiveName=text(-1000,-1000,'',13).setVisible(false);this.passive=text(-1000,-1000,'',13).setVisible(false);
     const navY=D?484:631+this.padY;
-    const heroEntry=D?homeLqCommand(this,230,navY,200,40,'更换武将'):homeCommand(this,W/2,navY,220,64,'更换武将'); /* 电脑版：次要按钮改漆金（一屏一个水墨按钮，2026-11-21 制作人验收） */const pick=heroEntry.hit.setName('choose-hero');this.heroEntryPaint=heroEntry.paint;
+    const heroEntry=D?homeLqCommand(this,230,navY,phone?240:200,phone?54:40,'更换武将',phone?21:17):homeCommand(this,W/2,navY,220,64,'更换武将'); /* 电脑版：次要按钮改漆金（一屏一个水墨按钮，2026-11-21 制作人验收） */const pick=heroEntry.hit.setName('choose-hero');this.heroEntryPaint=heroEntry.paint;
     // 主公已定：入口改成「主公 · xx」并锁住；老存档还有一次改选机会时显示「改选主公」
     const paintLord=()=>{const l=lordRules()?lordHero():null;if(!l)return;const n=CHARACTERS.find(c=>c.id===l)?.name??'';if(lordFinal()){heroEntry.caption.setText('主将 · '+n);pick.disableInteractive();pick.setData('locked',true);}else heroEntry.caption.setText('改选主将');};paintLord();
     // 卷轴收起时，“更换武将”跟着卷轴上移（与卷轴底保持原间距）；展开时回到原位
     const card=this.homeCard,entryY=(folded:boolean)=>navY-(card.height-card.heightWhen(folded));
     if(startFolded)heroEntry.setY(entryY(true));
-    card.hit.on('pointerup',()=>{const next=!card.isFolded;this.registry.set('heroCardFolded',next);card.setFolded(next,true);const sfx=uiSfx();sfx.unlock();sfx.play('uiClick');
+    if(!phone)card.hit.on('pointerup',()=>{const next=!card.isFolded;this.registry.set('heroCardFolded',next);card.setFolded(next,true);const sfx=uiSfx();sfx.unlock();sfx.play('uiClick');
       const from=heroEntry.y,to=entryY(next);this.tweens.addCounter({from:0,to:1,duration:380,ease:'Cubic.easeInOut',onUpdate:tw=>heroEntry.setY(from+(to-from)*(tw.getValue()??0))});});
     // 底部一行：存档 · 图鉴 · 战役回顾 · 设置（· 退出游戏，仅桌面版）——11-22 用户「这四个也要设计一下」：改成一组小图标按钮（homeNavIcon），在两颗水墨按钮下方等距排开
     const coop = !!coopSocketUrl();
     const navItems=(IS_DESKTOP_APP?5:4)+(coop?1:0);
-    const navX=(k:number)=>D?cx+(k-(navItems-1)/2)*(navItems>5?68:navItems>4?76:92):W*((k+.5)/navItems);
-    const navRowY=D?490:918+this.padY;
+    const navX=(k:number)=>D?cx+(k-(navItems-1)/2)*(phone?108:navItems>5?68:navItems>4?76:92):W*((k+.5)/navItems);
+    const navRowY=phone?467:D?490:918+this.padY;
     this.homeSaveButton(navX(0),navRowY);
     if(coop)this.homeNavIcon(navX(4),navRowY,{name:'home-coop',label:'联机',icon:'ach_all_heroes',onClick:()=>this.scene.start('CoopScene')});
     if(IS_DESKTOP_APP)this.homeQuitButton(navX(coop?5:4),navRowY);
@@ -250,7 +260,7 @@ export class MenuScene extends Phaser.Scene {
     this.homeNavIcon(navX(1),navRowY,{name:'home-codex',label:'图鉴',icon:'ach_all_heroes',onClick:()=>{if(this.children.getByName('game-codex'))return;this.ensureHomeArt(true);new GameCodex(this,index=>{if(!heroOwned(CHARACTERS[index].id))return;this.selectedChar=index;this.registry.set('heroConfirmed',true);try{localStorage.setItem('im_last_hero',CHARACTERS[index].id);}catch{}this.renderSelection();});}});
     // 成就入口（右上角；天下已开时排在主城 / 天下地图左侧）
     try{checkWorld(save);}catch{/* 存档不可用 */}
-    {const got=Object.keys(unlockedMap()).filter(id=>ACHIEVEMENTS.some(a=>a.id===id)).length,py=D?34:54;let rx=W-24;
+    {const got=Object.keys(unlockedMap()).filter(id=>ACHIEVEMENTS.some(a=>a.id===id)).length,py=phone?37:D?34:54;let rx=W-24;
      if(worldUnlocked()&&!D){rx-=homePlaque(this,rx,py,{label:'营寨',name:'home-city',glyph:'营',onClick:()=>this.scene.start('CityScene')},D)+8;rx-=homePlaque(this,rx,py,{label:'天下地图',name:'home-world',glyph:'图',onClick:()=>this.scene.start('WorldMapScene')},D)+8;}
      homePlaque(this,rx,py,{label:'成就',name:'home-achievements',icon:'ach_first_win',progress:[got,ACHIEVEMENTS.length],onClick:()=>{if(!this.children.getByName('achievements-panel'))new AchievementsUI(this);}},D);
      // 2026-11-16 用户：「界面的行囊可以不要」——主页不再放行囊匾；行囊仍可在战斗 HUD、暂停菜单、行营休整（换装换马）里打开。
@@ -263,11 +273,11 @@ export class MenuScene extends Phaser.Scene {
     this.heroModal=this.heroPicker.root;const modal=this.heroModal;
     const openHeroes=(startAfter=false)=>{startAfterPick=startAfter;this.ensureHomeArt(true);this.heroPicker?.open(this.selectedChar,startAfter);this.heroEntryPaint?.('selected');};pick.on('pointerdown',()=>openHeroes());
     {const l=lordRules()?lordHero():null;if(l&&!lordFinal()&&!this.registry.get('lordNoticeShown')){this.registry.set('lordNoticeShown',true);showLordNotice(this,l,()=>{confirmLord();paintLord();},()=>openHeroes());}}
-    const startY=D?358:800+this.padY,startW=D?292:W-156,startH=D?56:64; // 11-22：往上让出名将连战水墨按钮和底部图标行的位置（两颗按钮之间至少半个按钮高）
-    const primary=homeCommand(this,D?W*.73:W/2,startY,startW,startH,'匡扶汉室',true);this.startButton=primary.hit.setName('start-campaign').setData('padDefault',true);this.startLabel=primary.caption;
-    this.homeGauntletButton(D?W*.73:W/2,startY,startH);
+    const startY=phone?290:D?358:800+this.padY,startW=phone?364:D?292:W-156,startH=phone?70:D?56:64; // 11-22：往上让出名将连战水墨按钮和底部图标行的位置（两颗按钮之间至少半个按钮高）
+    const primary=homeCommand(this,focusX,startY,startW,startH,'匡扶汉室',true,true,phone?31:undefined);this.startButton=primary.hit.setName('start-campaign').setData('padDefault',true);this.startLabel=primary.caption;
+    this.homeGauntletButton(focusX,startY,startH);
     // W4：有城池告急时提示“出征将失守”
-    const lossWarn=isChapterTestRun()?'':alertLossWarning();if(lossWarn)text(D?W*.73:W/2,startY-startH/2-(D?14:16),lossWarn,D?12:13,'#ff8a70').setStroke('#1a0e08',3).setName('home-alert-warning');
+    if(lossWarn)text(focusX,phone?229:startY-startH/2-(D?14:16),lossWarn,phone?16:D?12:13,'#ff8a70').setStroke('#1a0e08',3).setName('home-alert-warning');
     this.startButton.on('pointerdown',()=>{let chosen=!!this.registry.get('heroConfirmed');try{chosen=chosen||!!localStorage.getItem('im_last_hero');}catch{}if(!chosen&&!params.has('autostart')&&!params.has('perf')){openHeroes(true);return;}if(this.children.getByName('chapter-select'))return;this.campaignEntry();});
     if(isChapterTestRun())text(W/2,D?534:955+this.padY,'测试战斗不记录正式进度',10,'#8c806f');
     if(isChapterTestRun())text(W-34,24,'测试选关 ›',14,'#dcc399').setOrigin(1,.5).setPadding(12,10).setInteractive({useHandCursor:true}).setName('dev-stage-picker').on('pointerdown',()=>this.openTestStages());
@@ -341,8 +351,8 @@ export class MenuScene extends Phaser.Scene {
    * 悬停一样（换水墨悬停图 + 字提亮）。下面一行小字说明。点了进本模式自己的选将页（GauntletPickScene）。
    */
   private homeGauntletButton(x:number,primaryY:number,primaryH:number):void{
-    const w=D?250:Math.min(W-196,380),h=D?46:50,gap=D?28:12,y=primaryY+primaryH/2+gap+h/2;
-    const b=homeCommand(this,x,y,w,h,GAUNTLET_NAME,false,true,D?19:18,{ink:true,color:'#f0cf86',hoverColor:'#fff1c8'});
+    const w=phone?316:D?250:Math.min(W-196,380),h=phone?54:D?46:50,gap=phone?26:D?28:12,y=primaryY+primaryH/2+gap+h/2;
+    const b=homeCommand(this,x,y,w,h,GAUNTLET_NAME,false,true,phone?23:D?19:18,{ink:true,color:'#f0cf86',hoverColor:'#fff1c8'});
     b.hit.setName('home-gauntlet').on('pointerdown',()=>{this.registry.set('gauntletFrom','menu');this.scene.start('GauntletPickScene');});b.caption.setName('home-gauntlet-label');
   }
   /**
@@ -351,12 +361,14 @@ export class MenuScene extends Phaser.Scene {
    * 图标暂借成就圆章（ach_*，BootScene 开机就载）：设置 / 退出是代用图，专用图标见统筹的美术清单。
    */
   private homeNavIcon(x:number,y:number,o:{name:string;label:string;icon:string;onClick:()=>void;color?:string}):void{
-    const size=D?36:34,labelY=y+size/2+(D?13:14),dim=0xcbbda4,color=o.color??'#d6c098',lit='#fff1c8';
-    const icon=this.textures.exists(o.icon)?this.add.image(x,y,o.icon).setDisplaySize(size,size).setTint(dim).setName(o.name+'-icon'):null,base=icon?.scale??1;
-    const label=this.add.text(x,labelY,o.label,{fontFamily:FONT,fontSize:(D?13:15)+'px',color,resolution:2}).setOrigin(.5).setLetterSpacing(isEnglish()?0:o.label.length>2?1:4).setStroke('#120904',3).setShadow(0,1,'#000000',3,true,true).setName(o.name+'-label');
-    if(isEnglish() && label.width>(D?56:65))label.setScale((D?56:65)/label.width);
+    const size=phone?54:D?36:34,labelY=y+size/2+(phone?14:D?13:14),dim=phone?0xffffff:0xcbbda4,color=o.color??(phone?'#f8dfac':'#d6c098'),lit='#fff1c8';
+    const key=phone?phoneIcon(this,o.name,o.icon):o.icon;
+    const icon=this.textures.exists(key)?this.add.image(x,y,key).setDisplaySize(size,size).setTint(dim).setName(o.name+'-icon'):null,base=icon?.scale??1;
+    const label=this.add.text(x,labelY,o.label,{fontFamily:FONT,fontSize:(phone?17:D?13:15)+'px',color,resolution:2}).setOrigin(.5).setLetterSpacing(isEnglish()?0:o.label.length>2?1:4).setStroke('#120904',3).setShadow(0,1,'#000000',3,true,true).setName(o.name+'-label');
+    const labelCap=phone?94:D?56:65;
+    if(isEnglish() && label.width>labelCap)label.setScale(labelCap/label.width);
     const top=y-size/2-4,bottom=labelY+11,navWidth=Math.max(size,label.displayWidth)+(isEnglish()?8:18);
-    const hit=this.add.zone(x,(top+bottom)/2,isEnglish()?Math.max(D?56:64,navWidth):navWidth,bottom-top).setInteractive({useHandCursor:true}).setName(o.name);
+    const hit=this.add.zone(x,(top+bottom)/2,phone?102:isEnglish()?Math.max(D?56:64,navWidth):navWidth,bottom-top).setInteractive({useHandCursor:true}).setName(o.name);
     const set=(lift:number,on:boolean)=>{const parts=icon?[icon,label]:[label];this.tweens.killTweensOf(parts);
       if(icon){this.tweens.add({targets:icon,y:y-lift,scale:base*(on?1.08:1),duration:140,ease:'Quad.easeOut'});icon.setTint(on?0xffffff:dim);}
       this.tweens.add({targets:label,y:labelY-lift,duration:140,ease:'Quad.easeOut'});label.setColor(on?lit:color);};
@@ -549,7 +561,7 @@ export class MenuScene extends Phaser.Scene {
     if(this.heroModal?.visible)this.heroPicker?.refreshArt();
     const westReady=dongzhuoStageUnlocked(this.selectedWestStage)||isChapterTestRun();this.westDeploy?.setAlpha(westReady?1:.4);if(westReady)this.westDeploy?.setInteractive({useHandCursor:true});else this.westDeploy?.disableInteractive();this.westDeployLabel?.setAlpha(westReady?1:.4);
     const c = CHARACTERS[this.selectedChar], ready = !!c && (chapterUnlocked(this.selectedChapter)||isChapterTestRun()) && (this.selectedChapter!=='hulao'||dongzhuoStageUnlocked(this.selectedWestStage)||isChapterTestRun()) && !this.started;
-    if(this.compactHome&&this.homeCard){this.homeCard.setHero(this.selectedChar);if(!this.textures.exists('epic_hero_'+c.id))this.ensureHomeArt();}
+    if(this.compactHome&&this.homeCard){this.homeCard.setHero(this.selectedChar);this.phoneHero?.setHero(this.selectedChar);if(!this.textures.exists('epic_hero_'+c.id))this.ensureHomeArt();}
     else if (c) {
       this.heroName.setText(this.compactHome?c.name+' · '+ROLES[this.selectedChar].split(' · ')[0]:`${c.name}  ·  ${ROLES[this.selectedChar].split(' · ')[0]}`);
       if(this.homePortrait){const key='epic_hero_'+c.id,image=this.homePortrait,target=this.textures.exists(key)?key:c.portrait;const apply=()=>{if(!image.scene)return;image.setTexture(target,'__BASE');image.setScale(Math.min((D?320:350)/image.width,(D?270:355)/image.height));};if(image.texture.key!==target&&image.getData('nextArt')!==target){image.setData('nextArt',target);this.tweens.killTweensOf(image);this.tweens.add({targets:image,alpha:0,duration:75,onComplete:()=>{apply();this.tweens.add({targets:image,alpha:1,duration:160});}});}image.setOrigin(.5,1).setPosition(D?W*.25:W/2,D?403:565+this.padY);if(image.texture.key===target)apply();if(!this.textures.exists(key))this.ensureHomeArt();}

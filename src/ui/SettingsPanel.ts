@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { FONT, HEADING_FONT } from '../config';
+import { FONT, HEADING_FONT, TOUCH_LANDSCAPE as phone } from '../config';
 import { lqHitBox, lqPanel, lqSkin, LQ } from './LacquerKit';
 
 /**
@@ -47,8 +47,8 @@ export function buildSettingsPanel(o: SettingsPanelOpts): { setTab: (id: string)
   // —— 页签条 ——
   const tabY = o.y + 22, tabG = add(s.add.graphics()), tw = Math.min(110, (o.w - 32) / o.tabs.length), tx0 = o.x + 16;
   const tabTexts = o.tabs.map((t, i) => {
-    const x = tx0 + i * tw + tw / 2, label = text(x, tabY, t.label, 15, LQ.cream, true).setOrigin(.5).setName('settings-tab-' + t.id).setInteractive({ useHandCursor: true });
-    lqHitBox(label, tw - 6, 30); label.on('pointerdown', () => setTab(t.id)); label.setData('padAdjust', (d: number) => { const j = (o.tabs.findIndex(q => q.id === cur) + d + o.tabs.length) % o.tabs.length; setTab(o.tabs[j].id); });
+    const x = tx0 + i * tw + tw / 2, label = text(x, tabY, t.label, phone ? 18 : 15, LQ.cream, true).setOrigin(.5).setName('settings-tab-' + t.id).setInteractive({ useHandCursor: true });
+    lqHitBox(label, tw - 6, phone ? 44 : 30); label.on('pointerdown', () => setTab(t.id)); label.setData('padAdjust', (d: number) => { const j = (o.tabs.findIndex(q => q.id === cur) + d + o.tabs.length) % o.tabs.length; setTab(o.tabs[j].id); });
     return label;
   });
   const paintTabs = () => {
@@ -90,8 +90,8 @@ export function buildSettingsPanel(o: SettingsPanelOpts): { setTab: (id: string)
       if (sp.kind === 'slider') {
         const tw2 = Math.max(50,Math.min(210, ctrlR-52-(o.x+22+sliderLabelWidth+16)));
         const x0 = ctrlR - 52 - tw2, pct = rt(ctrlR, y, '', 14, '#efd399', true).setOrigin(1, .5);
-        paint = () => { const v = Number(sp.get()) / 100; g.clear(); g.fillStyle(0x0e0905, .9).fillRoundedRect(x0, y - 4, tw2, 8, 4).lineStyle(1, LQ.gold, .5).strokeRoundedRect(x0, y - 4, tw2, 8, 4); g.fillStyle(LQ.gold, .95).fillRoundedRect(x0, y - 4, Math.max(8, tw2 * v), 8, 4); g.fillStyle(LQ.lacquer, 1).fillCircle(x0 + tw2 * v, y, 9).lineStyle(2, LQ.goldHi, 1).strokeCircle(x0 + tw2 * v, y, 9); pct.setText(Math.round(v * 100) + '%'); };
-        const hit = reg(s.add.zone(x0 + tw2 / 2, y, tw2 + 20, 28).setName('settings-slider-' + sp.key).setInteractive({ useHandCursor: true, draggable: false }));
+        paint = () => { const v = Number(sp.get()) / 100; g.clear(); g.fillStyle(0x0e0905, .9).fillRoundedRect(x0, y - 4, tw2, 8, 4).lineStyle(1, LQ.gold, .5).strokeRoundedRect(x0, y - 4, tw2, 8, 4); g.fillStyle(LQ.gold, .95).fillRoundedRect(x0, y - 4, Math.max(8, tw2 * v), 8, 4); g.fillStyle(phone?0x386453:LQ.lacquer, 1).fillCircle(x0 + tw2 * v, y, phone?12:9).lineStyle(2, LQ.goldHi, 1).strokeCircle(x0 + tw2 * v, y, phone?12:9); pct.setText(Math.round(v * 100) + '%'); };
+        const hit = reg(s.add.zone(x0 + tw2 / 2, y, tw2 + 20, phone ? 42 : 28).setName('settings-slider-' + sp.key).setInteractive({ useHandCursor: true, draggable: false }));
         // 用命中区的本地坐标（战斗镜头有缩放时 pointer.x 与对象坐标对不上）
         const at = (lx: number) => apply(String(Math.round(Phaser.Math.Clamp((lx - 10) / tw2, 0, 1) * 20) * 5));
         hit.on('pointerdown', (_p: Phaser.Input.Pointer, lx: number) => at(lx)).on('pointermove', (p: Phaser.Input.Pointer, lx: number) => { if (p.isDown) at(lx); });

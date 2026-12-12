@@ -3,7 +3,7 @@ import {CHARACTERS,HOME_ART_HEROES} from '../data/characters';
 import {MARTIALS} from '../systems/RunGrowth';
 import {WEAPON_META,weaponName} from '../data/upgrades';
 import {CHARACTER_PASSIVES} from '../data/passives';
-import {FONT,HEADING_FONT,TITLE_FONT,RENDER_SCALE,IS_DESKTOP} from '../config';
+import {FONT,HEADING_FONT,TITLE_FONT,RENDER_SCALE,IS_DESKTOP,TOUCH_LANDSCAPE} from '../config';
 import {attrBadge,setAttrBadge} from './AttrBadge';
 import {isEnglish,translate} from '../i18n/language';
 // 按 CHARACTERS 顺序：原 12 人 + P2（吕布 / 张辽 / 周瑜 / 太史慈 / 曹操）+ P3（甘宁 / 典韦 / 孙权 / 孟获 / 祝融）
@@ -238,8 +238,8 @@ export class HeroWarCard{
   this.name=ink(-9999,-9999,'',12).setVisible(false);
   const stroke=(t:Phaser.GameObjects.Text)=>I?t.setStroke('#efe4c9',3):t;
   this.weapon=stroke(ink(px+pw/2,ry+(small?7:9),'',small?15:17,'#1f1710').setOrigin(.5,0).setLetterSpacing(2));
-  this.passive=stroke(ink(px+pw/2,ry+(small?27:32),'',small?11:12,'#8a2a1c',FONT).setOrigin(.5,0));
-  this.skills=stroke(ink(px+pw/2,ry+(small?42:50),'',small?11:12,'#5b4630',FONT).setOrigin(.5,0));
+  this.passive=stroke(ink(px+pw/2,ry+(small?27:32),'',TOUCH_LANDSCAPE?13:small?11:12,'#8a2a1c',FONT).setOrigin(.5,0));
+  this.skills=stroke(ink(px+pw/2,ry+(small?42:50),'',TOUCH_LANDSCAPE?13:small?11:12,'#5b4630',FONT).setOrigin(.5,0));
   this.leisureSeal=s.add.image(px+pw-(small?12:16),py+ph-(small?11:14),sealTexture(s,'常胜',small?26:32,true)).setOrigin(.5,1).setDisplaySize(Math.round((small?26:32)*.72),small?26:32).setRotation(.06).setAlpha(.92);
   this.hit=s.add.rectangle(w/2,h/2,w,h,0,0.001).setInteractive({useHandCursor:true});
   // 画卷版：外框（含惊燕）压在立绘之上；文字与印在最上层

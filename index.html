@@ -55,20 +55,46 @@
         align-items: center;
         justify-content: center;
         gap: clamp(12px, 3vh, 28px);
-        background: radial-gradient(ellipse at center, #342617dc, #100c08 82%), #17110a;
+        background: linear-gradient(180deg, #100d0c7a, #110c08bd 42%, #0c0806f7 90%),
+          url('./assets/epic-home/huangjin-mobile.webp') center / cover, #17110a;
         color: #efd9ad;
         font: 17px/1.5 "IMWarHeading", "STKaiti", serif;
         text-align: center;
         padding: 0 24px;
       }
-      #turn-phone strong { font-size: clamp(21px, 6vw, 29px); font-weight: 500; }
-      #turn-phone svg { width: 86px; color: #d4af70; }
-      #turn-phone span { max-width: 24em; color: #c9b797; font: 14px/1.6 system-ui, sans-serif; }
+      #turn-phone strong { font-size: clamp(21px, 6vw, 29px); font-weight: 500; text-shadow: 0 2px 5px black; }
+      #turn-phone svg { width: 84px; color: #f1d193; filter: drop-shadow(0 2px 4px #150d05); }
+      #turn-phone span { max-width: 24em; color: #f1e1bf; font: 15px/1.6 system-ui, sans-serif; }
+      #turn-phone::before {
+        content: ""; width: min(66vw, 32vh); height: min(27vw, 14vh);
+        background: url('./assets/ui/title_wordmark.webp') center / contain no-repeat;
+        margin-bottom: 2vh;
+      }
+      #turn-phone:lang(en)::before {
+        content: "Three Kingdoms · Endless War"; background: none;
+        font: 26px Georgia, serif; color: #f6d899; height: auto;
+      }
       #turn-phone button {
         min-height: 46px; padding: 8px 24px; border: 1px solid #bd9657;
-        border-radius: 3px; background: #672417; font: inherit; color: #ffe8be;
+        border-radius: 3px; background: linear-gradient(#a83d28,#6e2015); font: inherit; color: #ffe8be;
+        min-width: min(62vw, 248px); box-shadow: inset 0 0 0 3px #180e0780, inset 0 0 0 4px #eabd744d;
       }
-      #turn-phone .dismiss { background: transparent; font-size: 15px; border-color: #a4845055; }
+      #turn-phone .dismiss { background: #170e09aa; font-size: 15px; border-color: #a484508a; }
+      .phone-wide body {
+        background: linear-gradient(#0c0a08bc,#0c0805e6), url('./assets/epic-home/huangjin-desktop.webp') center / cover;
+      }
+      .phone-wide #game canvas { box-shadow: 0 0 0 1px #dbb77366, 0 0 34px #090706; }
+      .phone-wide #load-screen {
+        background: linear-gradient(180deg,#0c080744,#100b08a8 45%,#0c0705f5),
+          url('./assets/epic-home/huangjin-desktop.webp') center / cover, #130e09 !important;
+        text-shadow: 0 2px 6px #0a0604;
+      }
+      .phone-wide #load-screen > div:first-child { font-weight: 600; color: #ffe9b5; }
+      .phone-wide #load-screen > div:nth-child(2) {
+        height: 5px !important; background: #241811 !important;
+        box-shadow: 0 0 0 1px #d5aa65a8, 0 3px 9px #0a0604;
+      }
+      .phone-wide #load-screen > div:nth-child(3) { color: #f3ddb4 !important; font-size: 14px !important; }
       #turn-phone:lang(en) [lang="zh"], #turn-phone:lang(zh) [lang="en"] { display: none; }
     </style>
   </head>

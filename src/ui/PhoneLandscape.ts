@@ -2,6 +2,7 @@ import type Phaser from 'phaser';
 
 /** Keep the same Phaser instance and save slot through rotation. */
 export function installPhoneLandscape(game: Phaser.Game): void {
+  document.documentElement.classList.add('phone-wide');
   const sheet = document.getElementById('turn-phone')!;
   const full = sheet.querySelector<HTMLButtonElement>('#turn-full')!;
   const dismiss = sheet.querySelector<HTMLButtonElement>('.dismiss')!;
@@ -41,6 +42,7 @@ export function installPhoneLandscape(game: Phaser.Game): void {
   document.addEventListener('visibilitychange', sync);
   if (!game.isRunning) game.events.once('poststep', sync);
   game.events.once('destroy', () => {
+    document.documentElement.classList.remove('phone-wide');
     portrait.removeEventListener('change', sync);
     document.removeEventListener('visibilitychange', sync);
     sheet.hidden = true;

@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { HEADING_FONT, FONT } from '../config';
+import { HEADING_FONT, FONT, TOUCH_LANDSCAPE } from '../config';
 import { LQ } from './LacquerKit';
 import { MEDAL_SIZE, drawHeroMedal } from './HeroMedal';
 
@@ -29,8 +29,8 @@ export class HeroStatusFrame {
     this.back = scene.add.graphics().setScrollFactor(0).setDepth(depth).setName('hud-status-frame');
     this.bars = scene.add.graphics().setScrollFactor(0).setDepth(depth + .2).setName('hud-status-bars');
     this.sealG = scene.add.graphics().setScrollFactor(0).setDepth(depth + .3);
-    this.name = scene.add.text(F.x + F.barX, F.y + 9, heroName, { fontFamily: HEADING_FONT, fontSize: '17px', color: LQ.title, resolution: 2 }).setStroke('#140c06', 4).setShadow(1, 2, '#000000', 3, true, true).setScrollFactor(0).setDepth(depth + .4).setName('hud-status-name');
-    this.seal = scene.add.text(0, F.y + 18, '', { fontFamily: FONT, fontSize: '11px', color: '#fff1d0', fontStyle: 'bold', resolution: 2 }).setOrigin(.5).setScrollFactor(0).setDepth(depth + .5).setName('hud-status-level');
+    this.name = scene.add.text(F.x + F.barX, F.y + 9, heroName, { fontFamily: HEADING_FONT, fontSize: TOUCH_LANDSCAPE ? '19px' : '17px', color: LQ.title, resolution: 2 }).setStroke('#140c06', 4).setShadow(1, 2, '#000000', 3, true, true).setScrollFactor(0).setDepth(depth + .4).setName('hud-status-name');
+    this.seal = scene.add.text(0, F.y + 18, '', { fontFamily: FONT, fontSize: TOUCH_LANDSCAPE ? '13px' : '11px', color: '#fff1d0', fontStyle: 'bold', resolution: 2 }).setOrigin(.5).setScrollFactor(0).setDepth(depth + .5).setName('hud-status-level');
     this.drawBack();
     this.ensurePortrait();
   }
@@ -57,6 +57,12 @@ export class HeroStatusFrame {
   /** 头像圈（静态，建一次）；不画整块大框。 */
   private drawBack(): void {
     const F = STATUS_FRAME, g = this.back, cx = F.x + 38, cy = F.y + F.h / 2;
+    if (TOUCH_LANDSCAPE) {
+      for (let i=0;i<32;i++) {
+        g.fillStyle(0x100d0a, .66*(1-i/32)).fillRect(F.x+44+i*7,F.y+5,7,61);
+      }
+      g.lineStyle(1,0xe3b969,.65).lineBetween(F.x+58,F.y+5,F.x+160,F.y+5);
+    }
     g.fillStyle(0x000000, .35).fillCircle(cx + 2, cy + 3, F.r + 4); // 头像投影
     // 头像金圈：外金、底暗
     g.fillStyle(0x0d0806, 1).fillCircle(cx, cy, F.r + 1);
@@ -96,7 +102,7 @@ export class HeroStatusFrame {
     g.lineStyle(1, 0x000000, .25); for (const k of [.25, .5, .75]) g.lineBetween(x0 + w * k, y + 2, x0 + w * k, y + h - 2);
     const low = ratio > 0 && ratio < F.lowHp; this.stats.low = low;
     if (low) { const a = .35 + .3 * Math.sin(now / 160); g.lineStyle(2, 0xff5a3a, a).strokeRoundedRect(x0 - 4, y - 4, w + 8, h + 8, 4); }
-    o.hpText?.setOrigin(.5, .5).setPosition(x0 + w / 2, y + h / 2 + .5).setFontSize(12).setStroke('#1a0a05', 3).setColor(low ? '#ffe0d0' : '#fff3dc');
+    o.hpText?.setOrigin(.5, .5).setPosition(x0 + w / 2, y + h / 2 + .5).setFontSize(TOUCH_LANDSCAPE ? 15 : 12).setStroke('#1a0a05', 3).setColor(low ? '#ffe0d0' : '#fff3dc');
     // 经验条（细金条）；升级闪一下
     const xy = F.y + F.xpY, xh = F.xpH;
     g.fillStyle(0x000000, .3).fillRect(x0 - 1, xy + 1, w + 3, xh + 2);

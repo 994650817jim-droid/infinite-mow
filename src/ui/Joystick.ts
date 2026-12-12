@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { phoneStick } from './PhoneStick';
 import { COLORS, DEPTH, GAME_HEIGHT, GAME_WIDTH, screenPoint, pointerInJoystickArea, TOUCH_LANDSCAPE, WIDE_STICK } from '../config';
 
 /** 虚拟摇杆：固定底座 + 拖拽摇杆头，输出归一化向量（死区 8%）。 */
@@ -11,21 +12,21 @@ export class Joystick {
   private readonly baseX = TOUCH_LANDSCAPE ? WIDE_STICK.x : 96;
   private readonly baseY = GAME_HEIGHT - (TOUCH_LANDSCAPE ? WIDE_STICK.bottom : 132);
   private readonly maxRadius = TOUCH_LANDSCAPE ? WIDE_STICK.radius : 58;
-  private readonly base: Phaser.GameObjects.Arc;
-  private readonly knob: Phaser.GameObjects.Arc;
+  private readonly base: Phaser.GameObjects.Arc | Phaser.GameObjects.Image;
+  private readonly knob: Phaser.GameObjects.Arc | Phaser.GameObjects.Image;
   private pointerId = -1;
   private hidden = false;
 
   constructor(scene: Phaser.Scene) {
     this.scene = scene;
-    this.base = scene.add
+    this.base = (TOUCH_LANDSCAPE ? phoneStick(scene,this.baseX,this.baseY,false) : scene.add
       .circle(this.baseX, this.baseY, this.maxRadius, 0x000000, 0.38)
-      .setStrokeStyle(2, COLORS.gold, 0.75)
+      .setStrokeStyle(2, COLORS.gold, 0.75))
       .setScrollFactor(0)
       .setDepth(DEPTH.hud + 1).setName('movement-base');
-    this.knob = scene.add
-      .circle(this.baseX, this.baseY, TOUCH_LANDSCAPE ? 30 : 26, COLORS.gold, 0.62)
-      .setStrokeStyle(2, 0xfff3d0, 0.95)
+    this.knob = (TOUCH_LANDSCAPE ? phoneStick(scene,this.baseX,this.baseY,true) : scene.add
+      .circle(this.baseX, this.baseY, 26, COLORS.gold, 0.62)
+      .setStrokeStyle(2, 0xfff3d0, 0.95))
       .setScrollFactor(0)
       .setDepth(DEPTH.hud + 2).setName('movement-knob');
     const release = () => this.reset();
@@ -85,7 +86,9 @@ export class Joystick {
     this.active = false;
     this.pointerId = -1;
     this.vector.set(0, 0);
-    this.knob.setPosition(this.baseX, this.baseY).setFillStyle(COLORS.gold, 0.45);
+    this.knob.setPosition(this.baseX, this.baseY);
+    if ('setFillStyle' in this.knob) this.knob.setFillStyle(COLORS.gold, 0.45);
+    else this.knob.setAlpha(.94);
   }
 
   private apply(pointer: Phaser.Input.Pointer): void {
@@ -105,6 +108,7 @@ export class Joystick {
     this.vector.set(nx * dead, ny * dead);
     const knobDist = Math.min(len, this.maxRadius);
     this.knob.setPosition(this.baseX + nx * knobDist, this.baseY + ny * knobDist);
-    this.knob.setFillStyle(COLORS.gold, 0.7);
+    if ('setFillStyle' in this.knob) this.knob.setFillStyle(COLORS.gold, 0.7);
+    else this.knob.setAlpha(1);
   }
 }

@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { DEPTH, FONT, GAME_HEIGHT, GAME_WIDTH, HEADING_FONT } from '../config';
+import { DEPTH, FONT, GAME_HEIGHT, GAME_WIDTH, HEADING_FONT, TOUCH_LANDSCAPE } from '../config';
 import { setTutorialSeen, tutorialSeen } from '../world/WorldStore';
 import { playIn } from '../systems/Sfx';
 
@@ -55,9 +55,10 @@ export class TutorialOverlay {
     const pop = at === 'popup';
     this.y = at === 'camp' ? 60 : pop ? GAME_HEIGHT - 14 : GAME_HEIGHT - 82;
     for (const k of this.keys) k.destroy(); this.keys = [];
-    this.bar?.setVisible(!pop); this.text.setFontSize(pop ? 13 : 17).setColor(pop ? '#d9c7a3' : IVORY); this.skipBtn.setFontSize(pop ? 12 : 14);
-    this.text.setText(line);
-    const capW = 30, gap = 6, capsW = keys.length ? keys.length * (capW + gap) + 8 : 0, total = this.text.width + capsW;
+    this.bar?.setVisible(!pop); this.text.setFontSize(TOUCH_LANDSCAPE ? (pop ? 15 : 21) : (pop ? 13 : 17)).setColor(pop ? '#d9c7a3' : IVORY); this.skipBtn.setFontSize(TOUCH_LANDSCAPE ? 16 : pop ? 12 : 14);
+    this.text.setText(line).setScale(1);
+    if (TOUCH_LANDSCAPE && this.text.width > 380) this.text.setScale(380 / this.text.width);
+    const capW = 30, gap = 6, capsW = keys.length ? keys.length * (capW + gap) + 8 : 0, total = this.text.displayWidth + capsW;
     let x = GAME_WIDTH / 2 - total / 2;
     for (const k of keys) {
       const w = Math.max(capW, k.length * 13 + 14), cx = x + w / 2;
@@ -66,7 +67,7 @@ export class TutorialOverlay {
       if (cap) this.keys.push(cap); this.keys.push(t); x += w + gap;
     }
     if (keys.length) x += 8;
-    this.text.setPosition(x + this.text.width / 2, this.y);
+    this.text.setPosition(x + this.text.displayWidth / 2, this.y);
     const barW = pop ? total + 24 : Math.max(320, total + 120);
     this.bar?.setPosition(GAME_WIDTH / 2, this.y).setDisplaySize(barW, 50);
     this.skipBtn.setPosition(GAME_WIDTH / 2 + barW / 2 + 6, this.y);

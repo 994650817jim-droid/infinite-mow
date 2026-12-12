@@ -15,6 +15,7 @@ try {
     await page.routeWebSocket(/token=/,()=>{});
     const url=new URL(base);
     url.searchParams.set('lang',lang);
+    if(width===390)url.searchParams.set('layout','portrait');
     const boot='**/src/startup.ts*';
     let release;
     const hold=new Promise(r=>{release=r;});

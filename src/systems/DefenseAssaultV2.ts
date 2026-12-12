@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { DEPTH, FONT, GAME_WIDTH, actorDepth, IS_DESKTOP } from '../config';
+import { DEPTH, FONT, GAME_WIDTH, actorDepth, USE_JOYSTICK } from '../config';
 import { DEFENSE_V2, climbSpeed, nextWaypoint, spotAt, v2Engines, v2Phase, v2Spots, v2WaveReward, walkSegment, type PostKind, type Pt, type V2Geo, type V2SpotKind } from '../data/defenseV2';
 import { isRangedSpawn } from '../data/gateSpawn';
 import { hotkeyLabel } from '../data/hotkeys';
@@ -734,7 +734,7 @@ export class DefenseAssaultV2 {
     // 头顶提示；主将在画面最上面时（镜头往城外让，城头在画面上部）头顶会压到计时器，改放脚下
     const v = this.h.scene.cameras.main.worldView, above = p.y - DEFENSE_V2.assault.promptDy, py = v.height > 0 && (above - v.y) / v.height < .17 ? p.y + 26 : above;
     const actionable = t.startsWith('F ·');
-    const display = t.replace(/^F · /, IS_DESKTOP ? hotkeyLabel('sortie') + ' / 点击 · ' : '点击 · ').replace('点击 · 按住推梯', '按住 · 推梯');
+    const display = t.replace(/^F · /, !USE_JOYSTICK ? hotkeyLabel('sortie') + ' / 点击 · ' : '点击 · ').replace('点击 · 按住推梯', '按住 · 推梯');
     if (this.prompt.input) this.prompt.input.enabled = actionable;
     this.prompt.setBackgroundColor(actionable ? 'rgba(39,26,15,0.88)' : 'rgba(0,0,0,0)');
     this.prompt.setText(display).setVisible(!!t && p.alive !== false).setPosition(p.x, py);

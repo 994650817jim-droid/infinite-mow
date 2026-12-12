@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { DEPTH, FONT, IS_DESKTOP } from '../config';
+import { DEPTH, FONT, USE_JOYSTICK } from '../config';
 import { HOTKEYS, actionFor, actionsFor, eventCode, hotkeyCode, hotkeyLabel, typingTarget, type HotkeyAction } from '../data/hotkeys';
 import { gamepad } from '../platform/gamepad';
 import { hotkeyUiOpen } from '../ui/HotkeySettingsUI';
@@ -217,7 +217,7 @@ export class HotkeyHints {
     this.acc += dt; if (this.acc < .08) return; this.acc = 0;
     const s = this.h.scene;
     let n = 0;
-    const show = IS_DESKTOP && gamepad.device !== 'pad' && !this.h.over() || IS_DESKTOP && this.h.mode() === 'result' && gamepad.device !== 'pad';
+    const show = !USE_JOYSTICK && gamepad.device !== 'pad' && (!this.h.over() || this.h.mode() === 'result');
     if (show) {
       const overlay = s.children.getByName('item-bag') ? [['item-bag-close', 'bag'] as [string, HotkeyAction]] : s.children.getByName('build-panel') ? [['build-panel-back', 'back'] as [string, HotkeyAction]] : null;
       const list = overlay ?? (this.h.mode() === 'result' && (s as unknown as { resultRetry?: boolean }).resultRetry ? RESULT_RETRY_HINTS : HINTS[this.h.mode()]) ?? [];
@@ -240,6 +240,6 @@ export class HotkeyHints {
     }
     for (let i = n; i < this.pool.length; i++) this.pool[i].setVisible(false);
     // 护阵 / 出击 按钮自带的键位字（LegionUI）跟着改键走
-    const ok = gamepad.device === 'pad' ? undefined : findVisible(s, 'hud-order-key')[0] as Phaser.GameObjects.Text | undefined; if (ok && ok.text !== hotkeyLabel('order')) ok.setText(hotkeyLabel('order')); // 手柄时保留 Ⓨ
+    const ok = USE_JOYSTICK || gamepad.device === 'pad' ? undefined : findVisible(s, 'hud-order-key')[0] as Phaser.GameObjects.Text | undefined; if (ok && ok.text !== hotkeyLabel('order')) ok.setText(hotkeyLabel('order')); // 手柄时保留 Ⓨ
   }
 }

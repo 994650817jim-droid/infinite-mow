@@ -14,7 +14,8 @@ import './coop/room.css';
 import { lazyScene } from './systems/LazyScene';
 import { lazyBattleScenes } from './systems/BattleSceneLoaders';
 import Phaser from 'phaser';
-import { GAME_HEIGHT, GAME_WIDTH, IS_DESKTOP, RENDER_SCALE, initLayout, switchLayout } from './config';
+import { GAME_HEIGHT, GAME_WIDTH, IS_DESKTOP, RENDER_SCALE, TOUCH_LANDSCAPE, initLayout, switchLayout } from './config';
+import { installPhoneLandscape } from './ui/PhoneLandscape';
 import { BootScene } from './scenes/BootScene';
 import { installFastFill } from './systems/RenderTweaks';
 
@@ -114,6 +115,7 @@ async function startGame(): Promise<void> {
   const pad = installGamepad(game);
   installAchievements(game);
   attachLeanBoot(game);
+  if (TOUCH_LANDSCAPE) installPhoneLandscape(game);
   // 开发构建，或桌面版自动测试（IM_TEST=1 启动）时暴露游戏实例供测试脚本使用；正式发行的玩家环境不暴露
   if (import.meta.env.DEV || window.imDesktop?.testMode) { (window as unknown as { __game?: Phaser.Game }).__game = game; (window as unknown as { __pad?: unknown }).__pad = pad; }
   if (import.meta.env.DEV && new URLSearchParams(window.location.search).get('dev') === '1') mountDevLayoutToggle();

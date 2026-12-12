@@ -1,7 +1,9 @@
-/** 设计分辨率：手机模式 540x960（竖屏），电脑模式 960x540（横屏）。 */
+/** IS_DESKTOP selects the wide scene geometry. Input must be chosen independently. */
 export let GAME_WIDTH = 540;
 export let GAME_HEIGHT = 960;
 export let IS_DESKTOP = false;
+export let TOUCH_LANDSCAPE = false;
+export let USE_JOYSTICK = true;
 /** 渲染倍率：画布按 设计分辨率×RENDER_SCALE 实际绘制，各场景相机放大同倍数，逻辑坐标不变。
  * 解决 540×960 / 960×540 画布被拉伸到高分屏后发糊的问题。?hd=1|2|3 或 localStorage im_render_scale 可覆盖。 */
 export let RENDER_SCALE = 1;
@@ -12,10 +14,13 @@ export function screenPoint(p: { x: number; y: number }): { x: number; y: number
 
 /** The fixed stick reserves the same logical area at every canvas resolution. */
 export function pointerInJoystickArea(pointer: {x:number; y:number}): boolean {
-  if (IS_DESKTOP) return false;
+  if (!USE_JOYSTICK) return false;
   const p=screenPoint(pointer);
+  if (TOUCH_LANDSCAPE) return Math.hypot(p.x - WIDE_STICK.x, p.y - (GAME_HEIGHT - WIDE_STICK.bottom)) <= WIDE_STICK.hit;
   return p.x < 180 && p.y > GAME_HEIGHT - 250;
 }
+
+export const WIDE_STICK = { x: 112, bottom: 102, radius: 64, hit: 94 } as const;
 
 /** 启动前根据 URL / 本地偏好 / 设备自动选择布局。 */
 export function initLayout(): boolean {
@@ -26,9 +31,14 @@ export function initLayout(): boolean {
     /* ignore */
   }
   const fromUrl = new URLSearchParams(window.location.search).get('layout');
-  const autoDesktop = window.innerWidth >= 900 && !window.matchMedia('(pointer: coarse)').matches;
-  // 桌面版（Steam）固定电脑布局
-  IS_DESKTOP = window.imDesktop ? true : fromUrl ? fromUrl === 'desktop' : pref ? pref === 'desktop' : autoDesktop;
+  const touch = window.matchMedia('(pointer: coarse)').matches ||
+    (navigator.maxTouchPoints > 0 && /iPhone|iPad|iPod|Android|Macintosh/.test(navigator.userAgent));
+  // The original QR code uses layout=mobile. Keep that link on the phone UI.
+  // layout=portrait is an explicit fallback, including for the old 540-wide tests.
+  const choice = fromUrl || pref;
+  TOUCH_LANDSCAPE = !window.imDesktop && (choice === 'landscape' || (touch && choice !== 'portrait'));
+  IS_DESKTOP = !!window.imDesktop || TOUCH_LANDSCAPE || (choice ? choice === 'desktop' : window.innerWidth >= 900);
+  USE_JOYSTICK = !IS_DESKTOP || TOUCH_LANDSCAPE;
   GAME_WIDTH = IS_DESKTOP ? 960 : 540;
   // 手机竖屏：宽固定540，高度按屏幕比例延伸（9:16→960，19.5:9约1170，最高1280），消除长屏上下黑边。
   // 960以内的设计坐标保持不变；新增高度由各场景按 GAME_HEIGHT 贴底或居中处理。?tall=0 可关闭。
@@ -75,7 +85,7 @@ function pickRenderScale(): number {
 /** 切换布局：写偏好并刷新页面（画布尺寸需重建）。 */
 export function switchLayout(mode: 'desktop' | 'mobile'): void {
   try {
-    localStorage.setItem('im_layout', mode);
+    localStorage.setItem('im_layout', mode === 'mobile' ? 'portrait' : mode);
   } catch {
     /* ignore */
   }

@@ -5,7 +5,7 @@ import { gamepad } from '../platform/gamepad';
 import { isChapterTestRun } from './ChapterProgress';
 import { setTutorialSeen, tutorialSeen } from '../world/WorldStore';
 import { TutorialOverlay, type ScreenRect } from '../ui/TutorialOverlay';
-import { GAME_HEIGHT as GAME_H, GAME_WIDTH as GAME_W } from '../config';
+import { GAME_HEIGHT as GAME_H, GAME_WIDTH as GAME_W, USE_JOYSTICK } from '../config';
 
 /**
  * 引导步骤（课）。按关分课（chapter1-redesign.md v2 §二，用户 11-20 批准）：
@@ -82,7 +82,8 @@ export class Tutorial {
 
   constructor(private scene: Phaser.Scene) {
     const o = this.overlay = new TutorialOverlay(scene, () => this.finish(true));
-    const h = this.h, pad = () => gamepad.device === 'pad', key = (k: string, p: string) => (pad() ? p : k);
+    const h = this.h, pad = () => gamepad.device === 'pad';
+    const keys = (k: string, p: string) => pad() ? [p] : USE_JOYSTICK ? [] : [k];
     let force = false; try { force = new URLSearchParams(window.location.search).get('tutorial') === '1'; } catch { /* ignore */ }
     this.stage = h.chapter.stage ?? 1;
     const left = new Set(Tutorial.pending(this.stage, force));
@@ -90,7 +91,12 @@ export class Tutorial {
     this.step = this.main[0] ?? 'done';
     const hpLow = () => h.player.hp / Math.max(1, h.player.maxHp) < .6;
     this.steps = {
-      move: { show: () => { o.show(pad() ? '左摇杆移动' : '移动', pad() ? [] : ['W', 'A', 'S', 'D']); o.point(null); this.moved = 0; this.lastPos = { x: h.player.x, y: h.player.y }; }, done: () => this.moved >= 2 },
+      move: { show: () => {
+        if (pad()) o.show('左摇杆移动');
+        else if (USE_JOYSTICK) o.show('拖动左下角摇杆移动');
+        else o.show('移动', ['W', 'A', 'S', 'D']);
+        o.point(null); this.moved = 0; this.lastPos = { x: h.player.x, y: h.player.y };
+      }, done: () => this.moved >= 2 },
       attack: { show: () => { o.show('武将自动攻击，靠近敌人即可', [], 'battle', INFO_MS); o.point(null); this.kills0 = h.kills; }, done: () => h.kills - this.kills0 >= 3 },
       gem: { show: () => { o.show('拾取经验，攒满升级'); o.point(null); this.xp0 = this.xpTotal(); }, done: () => this.xpTotal() > this.xp0 },
       levelup: { ready: () => h.mode === 'levelup', show: () => { o.show('升级：三选一强化', [], 'popup'); this.pointCards(); }, done: () => h.mode !== 'levelup', minMs: 0 },
@@ -99,9 +105,9 @@ export class Tutorial {
       boss: { ready: () => !!h.boss?.active, show: () => { o.show('首领出阵，击败他', [], 'battle', INFO_MS); o.point(null); }, done: () => h.bossKilled && h.bossChests.length > 0 },
       chest: { ready: () => h.bossChests.some(c => c.ready && !c.done), show: () => o.show('走过去捡宝箱'), done: () => h.bossChests.length > 0 && h.bossChests.every(c => c.done), minMs: 0 },
       depart: { ready: () => h.mode === 'rest', show: () => { o.show('整军完毕，率军出征', [], 'camp'); this.pointName('camp-depart'); }, done: () => h.mode !== 'rest' || this.scene.sys.isActive() === false, minMs: 0 },
-      atlas: { ready: () => h.mode === 'none' && h.elapsed >= 20, show: () => { o.show('展开舆图看全局（战斗暂停）', [key('M', 'Ⓑ')], 'battle'); this.pointName('battle-map-scroll'); }, done: () => h.mode === 'map' || this.shownFor(8000) },
+      atlas: { ready: () => h.mode === 'none' && h.elapsed >= 20, show: () => { o.show('展开舆图看全局（战斗暂停）', keys('M', 'Ⓑ'), 'battle'); this.pointName('battle-map-scroll'); }, done: () => h.mode === 'map' || this.shownFor(8000) },
       recruit: { ready: () => h.mode === 'recruit', show: () => { o.show('战斗支援：选一队兵随行', [], 'popup'); this.pointObj(h.legionUI.rows?.[0]?.root ?? null); }, done: () => h.mode !== 'recruit', minMs: 0 },
-      sortie: { ready: () => h.mode === 'none' && h.legion.count > 0, show: () => { o.show('部曲出击 / 护阵', [key('E', 'Ⓨ')]); this.pointObj(h.legionUI.order ?? null); }, done: () => h.legion.order === 'sortie' },
+      sortie: { ready: () => h.mode === 'none' && h.legion.count > 0, show: () => { o.show('部曲出击 / 护阵', keys('E', 'Ⓨ')); this.pointObj(h.legionUI.order ?? null); }, done: () => h.legion.order === 'sortie' },
       wards: { ready: () => h.mode === 'none' && !!h.boss?.active, show: () => { o.show('先打碎四周的护法符柱，张宝才会受伤', [], 'battle', INFO_MS); o.point(null); }, done: () => this.shownFor(INFO_MS) },
       thunder: { ready: () => h.mode === 'none' && !!h.boss?.active, show: () => { o.show('张角的天雷先落红圈预警，走出圈外', [], 'battle', INFO_MS); o.point(null); }, done: () => this.shownFor(INFO_MS) },
     };

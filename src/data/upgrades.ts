@@ -1,7 +1,7 @@
 import {TACTICS,TAG_NAMES,tacticDescription,tacticSchool,tacticGeneral,type TacticId,type BuildTag} from './builds';
 import {SCHOOLS,SCHOOL_IDS,TIER_STEPS,OFFER,heroAffinity} from './schools';
 import {COMBOS,COMBO_AT} from './schoolCombos';
-import { BALANCE } from '../config';
+import { BALANCE, USE_JOYSTICK } from '../config';
 import type { Player } from '../entities/Player';
 import { WEAPON_DEFS, SPEAR_PIERCE, GUANDAO_TABLE, crossbowExtraArrows, zhenbeiCracks, lianhuanLinksPerMine, sunOrbitKnives, sunThrowCount, sunThrowPierce, diaochanFanCount } from '../weapons/registry';
 import type { UpgradeOption, WeaponId, WeaponState } from '../types';
@@ -165,7 +165,7 @@ function shuffle<T>(arr: T[], random = Math.random): T[] {
 }
 
 const POTIONS: Record<PotionId, { name: string; desc: string }> = {
-  rejuvenation: { name: '回春丹', desc: '回复 30% 生命\n收入药囊，按 ' + hotkeyLabel('potion') + ' 服用\n药囊满时立即服用' },
+  rejuvenation: { name: '回春丹', get desc() { return USE_JOYSTICK ? '回复 30% 生命\n点按药囊服用\n药囊满时立即服用' : '回复 30% 生命\n收入药囊，按 ' + hotkeyLabel('potion') + ' 服用\n药囊满时立即服用'; } },
   berserk: { name: '狂战丹', desc: '10 秒内武器伤害 +25%、攻速 +20%' },
 };
 export function martialDescription(id:MasteryId,level:number):string {

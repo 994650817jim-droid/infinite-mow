@@ -10,7 +10,7 @@ import { drawMortalWarning } from '../systems/MythicTelegraph';
 import { loadSurvivorBossFx, playSurvivorBossFx, updateSurvivorBossFx, clearSurvivorBossFx } from '../systems/SurvivorBossFx';
 import Phaser from 'phaser';
 import { SnapshotTimeline, type BattleSnapshot } from '../coop/SnapshotTimeline';
-import { GAME_WIDTH, GAME_HEIGHT, IS_DESKTOP } from '../config';
+import { GAME_WIDTH, GAME_HEIGHT, USE_JOYSTICK } from '../config';
 import { Joystick } from '../ui/Joystick';
 import { campaignHeader, campaignHonour, campaignPanel, campaignStages, campaignTrack, type CampaignReport } from '../ui/GauntletCampaignPanel';
 import { coopSocketUrl, type Fighter, type Foe, type ServerMessage, type Side, type CoopMode, type BossWarning, type PartyMember } from '../coop/protocol';
@@ -470,21 +470,18 @@ export class CoopScene extends Phaser.Scene {
     this.hp = this.add.text(22, 14, '', { ...theme, fontSize: '17px', lineSpacing: 9 }).setScrollFactor(0).setDepth(95);
     this.score = this.add.text(22, 78, '', theme).setScrollFactor(0).setDepth(95);
     this.keyset = this.input.keyboard?.addKeys('W,A,S,D,UP,LEFT,DOWN,RIGHT') as Record<string, Phaser.Input.Keyboard.Key> | undefined;
-    if (!IS_DESKTOP) {
+    if (USE_JOYSTICK) {
       this.stick = new Joystick(this);
       this.input.on('pointerdown', this.stick.handleDown, this.stick);
       this.input.on('pointermove', this.stick.handleMove, this.stick);
       this.input.on('pointerup', this.stick.handleUp, this.stick);
       this.input.on('pointerupoutside', this.stick.handleUp, this.stick);
-      const blur = () => this.stick?.reset();
       const stick = this.stick;
-      window.addEventListener('blur', blur);
       this.events.once('shutdown', () => {
         this.input.off('pointerdown', stick.handleDown, stick);
         this.input.off('pointermove', stick.handleMove, stick);
         this.input.off('pointerup', stick.handleUp, stick);
         this.input.off('pointerupoutside', stick.handleUp, stick);
-        window.removeEventListener('blur', blur);
       });
     }
     for (const tint of [0xc0e7fe, 0xc9dfa2]) {

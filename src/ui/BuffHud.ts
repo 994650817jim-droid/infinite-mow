@@ -12,7 +12,7 @@ import {zhouyuWindLeft} from '../weapons/zhouyuWeapon';
 import {ZHOUYU} from '../data/zhouyu';
 import {WEAPON_META,martialDescription} from '../data/upgrades';
 import {MARTIALS,DRAG_TRAVEL,ATTRIBUTE_INFO,attributeIcon,type MasteryId,type AttributeId,type RunGrowth} from '../systems/RunGrowth';
-import {FONT,DEPTH,IS_DESKTOP as D} from '../config';
+import {FONT,DEPTH,TOUCH_LANDSCAPE,IS_DESKTOP as D} from '../config';
 import {type BuffProgress,countProgress,distanceProgress,chargeProgress,timerProgress} from './BuffProgress';
 interface BuffEntry {id:string;icon:string;name:string;desc:string;/** 类别与生效方式（说明首行）。 */kind:string;badge:string;mark?:string;rare?:boolean;remaining?:number;/** 「每 N 次 / 每 N 秒 / 攒满」类的触发进度。 */progress?:BuffProgress|null;}
 interface Slot {root:Phaser.GameObjects.Container;frame:Phaser.GameObjects.Graphics;image:Phaser.GameObjects.Image;badge:Phaser.GameObjects.Text;mark:Phaser.GameObjects.Text;hit:Phaser.GameObjects.Rectangle;entry?:BuffEntry;key:string;wasReady:boolean;flashUntil:number;}
@@ -37,12 +37,13 @@ export class BuffHud {
  readonly root:Phaser.GameObjects.Container;
  private readonly slots:Slot[]=[];private readonly tip:Phaser.GameObjects.Container;private readonly tipBg:Phaser.GameObjects.Graphics;private readonly tipTitle:Phaser.GameObjects.Text;private readonly tipText:Phaser.GameObjects.Text;
  private now=0;private tipUntil=0;private holdUntil=0;private lastId='';private tipLine='';private readonly maximum=D?10:20;
+ private readonly columns=TOUCH_LANDSCAPE?5:2;
  constructor(scene:Phaser.Scene){
   this.root=scene.add.container(22,180).setScrollFactor(0).setDepth(DEPTH.hud+3).setName('battle-buffs');
   const label=(x:number,y:number,value:string,size:number,color='#e9d2a0')=>scene.add.text(x,y,value,{fontFamily:FONT,fontSize:size+'px',color,resolution:2,stroke:'#17140d',strokeThickness:2}).setScrollFactor(0);
   this.root.add(label(0,0,'增益',11,'#c2b48f'));
   for(let i=0;i<this.maximum;i++){
-   const x=i%2*42,y=24+Math.floor(i/2)*42,root=scene.add.container(x,y),frame=scene.add.graphics(),image=scene.add.image(18,18,'icon_passive').setDisplaySize(27,27),badge=label(32,32,'',11).setOrigin(1,1),mark=label(3,2,'',10,'#ddc594');
+   const x=i%this.columns*42,y=24+Math.floor(i/this.columns)*42,root=scene.add.container(x,y),frame=scene.add.graphics(),image=scene.add.image(18,18,'icon_passive').setDisplaySize(27,27),badge=label(32,32,'',11).setOrigin(1,1),mark=label(3,2,'',10,'#ddc594');
    // 命中框必须自身 scrollFactor=0：输入检测按对象自身的 scrollFactor 换算，否则镜头跟随主角后悬停/点按都落空
    const hit=scene.add.rectangle(18,18,40,40,0,0.001).setScrollFactor(0).setInteractive({useHandCursor:true}).setName('buff-slot-'+i);
    const slot:Slot={root,frame,image,badge,mark,hit,key:'',wasReady:false,flashUntil:0};root.add([frame,image,mark,badge,hit]);this.root.add(root);this.slots.push(slot);
@@ -60,7 +61,7 @@ export class BuffHud {
   this.tipLine=e.progress?.text??'';
   this.tipTitle.setText(e.name);this.tipText.setText('【'+e.kind+'】\n'+e.desc+(this.tipLine?'\n▸ '+this.tipLine:''));const h=Math.max(68,this.tipText.height+46);
   this.tipBg.clear().fillStyle(0x17140d,.94).fillRect(0,0,248,h).lineStyle(1,0xb09056,.7).strokeRect(0,0,248,h);
-  this.tip.setPosition(90,Math.min(slot.root.y,D?270:430)).setVisible(true);
+  this.tip.setPosition(TOUCH_LANDSCAPE?216:90,Math.min(slot.root.y,D?270:430)).setVisible(true);
  }
  /** 图标下方的像素进度条：N ≤ 12 逐格，否则连续；满格亮金 + 框外描金呼吸，刚满时外框白金闪一下。 */
  private drawProgress(slot:Slot,p:BuffProgress,now:number):void{
@@ -106,7 +107,7 @@ export class BuffHud {
   if(overflow){const rest=entries.slice(this.maximum-1);show.push({id:'overflow',icon:'icon_passive',name:'其余'+rest.length+'项增益',desc:rest.map(e=>e.name).join('、')+'。完整战法和宝物说明可在暂停菜单查看。',kind:'更多',badge:'+'+rest.length});}
   // 只为显示中的条目取进度（武学已在上面算好）
   if(progressOf)for(const e of show)if(e.progress===undefined&&e.id!=='overflow')e.progress=progressOf(e.id,now);
-  this.root.setVisible(show.length>0);this.rowsShown=Math.ceil(show.length/2);
+  this.root.setVisible(show.length>0);this.rowsShown=Math.ceil(show.length/this.columns);
   for(let i=0;i<this.slots.length;i++){
    const slot=this.slots[i],entry=show[i];slot.root.setVisible(!!entry);slot.entry=entry;if(!entry)continue;
    if(slot.key!==entry.id){slot.key=entry.id;slot.wasReady=!!entry.progress?.ready;slot.flashUntil=0;slot.image.setTexture(player.scene.textures.exists(entry.icon)?entry.icon:'icon_passive').setDisplaySize(27,27);}

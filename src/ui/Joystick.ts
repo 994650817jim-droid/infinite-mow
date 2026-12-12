@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { COLORS, DEPTH, FONT, GAME_HEIGHT, GAME_WIDTH, screenPoint } from '../config';
+import { COLORS, DEPTH, GAME_HEIGHT, GAME_WIDTH, screenPoint, pointerInJoystickArea, TOUCH_LANDSCAPE, WIDE_STICK } from '../config';
 
 /** 虚拟摇杆：固定底座 + 拖拽摇杆头，输出归一化向量（死区 8%）。 */
 export class Joystick {
@@ -8,9 +8,9 @@ export class Joystick {
   enabled = true;
 
   private readonly scene: Phaser.Scene;
-  private readonly baseX = 96;
-  private readonly baseY = GAME_HEIGHT - 132;
-  private readonly maxRadius = 58;
+  private readonly baseX = TOUCH_LANDSCAPE ? WIDE_STICK.x : 96;
+  private readonly baseY = GAME_HEIGHT - (TOUCH_LANDSCAPE ? WIDE_STICK.bottom : 132);
+  private readonly maxRadius = TOUCH_LANDSCAPE ? WIDE_STICK.radius : 58;
   private readonly base: Phaser.GameObjects.Arc;
   private readonly knob: Phaser.GameObjects.Arc;
   private pointerId = -1;
@@ -22,17 +22,29 @@ export class Joystick {
       .circle(this.baseX, this.baseY, this.maxRadius, 0x000000, 0.38)
       .setStrokeStyle(2, COLORS.gold, 0.75)
       .setScrollFactor(0)
-      .setDepth(DEPTH.hud + 1);
+      .setDepth(DEPTH.hud + 1).setName('movement-base');
     this.knob = scene.add
-      .circle(this.baseX, this.baseY, 26, COLORS.gold, 0.62)
+      .circle(this.baseX, this.baseY, TOUCH_LANDSCAPE ? 30 : 26, COLORS.gold, 0.62)
       .setStrokeStyle(2, 0xfff3d0, 0.95)
       .setScrollFactor(0)
-      .setDepth(DEPTH.hud + 2);
+      .setDepth(DEPTH.hud + 2).setName('movement-knob');
+    const release = () => this.reset();
+    window.addEventListener('blur', release);
+    window.addEventListener('resize', release);
+    window.addEventListener('touchcancel', release);
+    document.addEventListener('visibilitychange', release);
+    this.base.once('destroy', () => {
+      window.removeEventListener('blur', release);
+      window.removeEventListener('resize', release);
+      window.removeEventListener('touchcancel', release);
+      document.removeEventListener('visibilitychange', release);
+    });
   }
 
   handleDown(pointer: Phaser.Input.Pointer): void {
     if (!this.enabled) return;
     if (this.active) return;
+    if (TOUCH_LANDSCAPE && !pointerInJoystickArea(pointer)) return;
     const at = screenPoint(pointer);
     if (at.x > GAME_WIDTH * 0.68) return;
     if (at.y < GAME_HEIGHT * 0.32) return;

@@ -1,4 +1,7 @@
 const fieldUi: Record<string, string> = {
+  '\n点按锦囊使用 · 限持 1 个': '\nTap the stratagem to use · Limit 1',
+  '回复 30% 生命\n点按药囊服用\n药囊满时立即服用': 'Restore 30% HP\nTap the pouch to use\nUsed now if the pouch is full',
+  '拖动左下角摇杆移动': 'Drag the lower-left stick to move', '点按收起舆图': 'Tap to close the map', '点击继续战斗': 'Tap to resume',
   '甲胄': 'Armor', '头盔': 'Helm', '战靴': 'Boots', '信物': 'Token', '遗珍': 'Relic', '首领遗珍': 'Boss Relic', '坐骑': 'Mount',
   '未穿戴 {0} / {1}': 'Unequipped {0} / {1}', '生命低于 35% 时，伤害 +25%': '+25% damage below 35% HP',
   '束发三叉，威风凛凛': 'Three prongs crown the knot of hair.', '未获得': 'Locked',

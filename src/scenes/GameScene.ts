@@ -113,7 +113,7 @@ import { BattlefieldDetails } from '../systems/BattlefieldDetails';
 import { WAR, warText, ensureWarTextures } from '../ui/WarStyle';
 import { LQ, lqButton, lqDivider, lqHitBox, lqImageButton, lqPanel, lqSheet, lqSkin, type LqState } from '../ui/LacquerKit';
 import { chapterUnlocked, isChapterTestRun, recordChapterVictory } from '../systems/ChapterProgress';
-import { BALANCE, BATTLE_ZOOM_DESKTOP, COLORS, DEPTH, FONT, GAME_HEIGHT, GAME_WIDTH, HEADING_FONT, IS_DESKTOP, RENDER_SCALE, TITLE_FONT, actorDepth, pointerInJoystickArea, screenPoint } from '../config';
+import { BALANCE, BATTLE_ZOOM_DESKTOP, COLORS, DEPTH, FONT, GAME_HEIGHT, GAME_WIDTH, HEADING_FONT, IS_DESKTOP, RENDER_SCALE, USE_JOYSTICK, TOUCH_LANDSCAPE, TITLE_FONT, actorDepth, pointerInJoystickArea, screenPoint } from '../config';
 import {upgradeCardTexture,inkUpgradeCardTexture,inkPlate,homeCommand,inkSkin} from '../ui/HomeCommand';
 import { RESULT_GOLD, RESULT_IVORY, RESULT_STROKE, buildRewardView, parseHeroLine, playResultAnims, wan, type ResultAnim } from '../ui/ResultRewards';
 import { loadBagArt } from '../ui/ItemQuality';
@@ -1468,7 +1468,7 @@ export class GameScene extends Phaser.Scene {
         this.journal=undefined;
       });
     }
-    if (IS_DESKTOP) this.joystick.setHidden(true);
+    if (!USE_JOYSTICK) this.joystick.setHidden(true);
     this.bindInput();
     // 手柄 / 键鼠切换时刷新按键提示
     const offHints = gamepad.onDeviceChange(() => this.refreshInputHints());
@@ -1477,7 +1477,7 @@ export class GameScene extends Phaser.Scene {
     if (import.meta.env.DEV) this.installDevelopment();
 
     this.hintText = this.add
-      .text(GAME_WIDTH / 2, GAME_HEIGHT - 32, IS_DESKTOP ? 'WASD / 方向键移动 · 自动攻击' : '自动攻击 · 拖动摇杆移动', {
+      .text(GAME_WIDTH / 2, GAME_HEIGHT - 32, !USE_JOYSTICK ? 'WASD / 方向键移动 · 自动攻击' : '自动攻击 · 拖动摇杆移动', {
         fontFamily: FONT,
         fontSize: '14px',
         color: '#cfc2a8', stroke: '#120904', strokeThickness: 3, // 原 #8a8078 无描边，在土地上几乎看不见（2026-11-21 全界面体检）
@@ -1621,6 +1621,10 @@ export class GameScene extends Phaser.Scene {
     // activePointers 已在 main.ts 配置；场景重开不再分配全局指针。
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
       this.sfx.unlock();
+      if (TOUCH_LANDSCAPE && this.mode === 'none' && !this.over && pointerInJoystickArea(pointer)) {
+        this.joystick.handleDown(pointer);
+        return;
+      }
       if(this.mode==='none'&&!this.over&&this.squadHud?.worldTap(pointer))return;
       const action=this.handleBattlePointer(pointer);
       if(action){
@@ -3797,7 +3801,7 @@ export class GameScene extends Phaser.Scene {
     }
     const art = this.gemArt(), large = value >= GEM_FX.largeValue, live = this.gems.reduce((n, g) => n + (g.active ? 1 : 0), 0);
     Object.assign(gem, { active: true, value, vx: 0, vy: 0, restMs: GEM_FX.dropMs + GEM_FX.bounceMs, phase: 'drop', at: this.combatNow, sx: x, sy: y - GEM_FX.lift, lx, ly, speed: 0,
-      lite: !art || !IS_DESKTOP || live > GEM_FX.liteAbove, seed: Math.random() * 10000, large });
+      lite: !art || USE_JOYSTICK || live > GEM_FX.liteAbove, seed: Math.random() * 10000, large });
     const size = large ? GEM_FX.largeSize : GEM_FX.smallSize;
     if (art) gem.img.setTexture(large ? 'gem_tok_large' : 'gem_tok_small', 0).setDisplaySize(size, size);
     else gem.img.setTexture(large ? 'gem_large' : 'gem_small').setScale(1);
@@ -3842,7 +3846,7 @@ export class GameScene extends Phaser.Scene {
       view: () => { const img = this.add.image(0, 0, COIN_ART.flip, 0).setDisplaySize(18, 18).setDepth(DEPTH.gem).setName('coin-drop').setVisible(false); return { place: (px, py, f) => { img.setPosition(px, py); if (Number(img.frame.name) !== f) img.setFrame(f); }, show: on => { img.setVisible(on); } }; },
       onCollect: (value, px, py) => this.gainCoins(value, px, py),
       otherLive: () => this.gems.reduce((k, g) => k + (g.active ? 1 : 0), 0),
-      alwaysLite: !IS_DESKTOP,
+      alwaysLite: USE_JOYSTICK,
     });
   }
   /** 钱币入账 + 铜钱从 (x, y) 飞进行囊（不飘字；枚数分档与音效在 ui/CoinFly）。 */
@@ -4369,7 +4373,7 @@ export class GameScene extends Phaser.Scene {
     o.buildLink.setPosition(lx, top + 240);
     o.exit.setPosition(lx, top + 320);
     for (const t of [o.buildLink, o.exit]) t?.setFontFamily(HEADING_FONT);
-    o.keys.setText(hotkeyLabel('back') + ' / P 继续战斗').setPosition(lx, top + ph - 26);
+    o.keys.setText(USE_JOYSTICK ? '点击继续战斗' : hotkeyLabel('back') + ' / P 继续战斗').setPosition(lx, top + ph - 26);
     // 右栏：设置区（2026-11-18 用户「这里设计ui也要优化」）：页签 声音 / 画面 / 战斗 / 剧情，音量滑条、开关拨钮、分段选择；与主页设置共用 ui/SettingsPanel
     const moveRow = (row: Phaser.GameObjects.GameObject[]): void => { for (const x of row.filter(x => x.active)) x.destroy(); };
     moveRow(o.bgmRow); moveRow(o.sfxRow); void rx;
@@ -4396,7 +4400,7 @@ export class GameScene extends Phaser.Scene {
     const fy = top + ph - 32, line = this.add.graphics().setScrollFactor(0); line.lineStyle(1, 0xc9a35e, .35).lineBetween(sx + 6, fy - 24, sx + sw - 6, fy - 24); this.pausePanel.add(line);
     const footBtn = (t: Phaser.GameObjects.Text, x: number, w: number): void => { t.setOrigin(.5).setPosition(x, fy).setFontFamily(HEADING_FONT).setFontSize(14).setScrollFactor(0); const sk = lqSkin(this, t, t, () => ({ w, h: 32 }), { tone: 'quiet' }); lqHitBox(t, w, 32); sk.gfx.setScrollFactor(0); this.pausePanel.add([sk.gfx, t]); };
     footBtn(tutorialReplayLink(this, 0, 0), sx + 8 + 80, 160);
-    footBtn(hotkeySettingsLink(this, 0, 0, DEPTH.overlay + 40), sx + 8 + 160 + 10 + 48, 96);
+    if (!USE_JOYSTICK) footBtn(hotkeySettingsLink(this, 0, 0, DEPTH.overlay + 40), sx + 8 + 160 + 10 + 48, 96);
   }
 
   protected createVolumeRow(label: string, y: number, initial: number, onChange: (value: number) => void, cx = GAME_WIDTH / 2, width = Math.min(330, GAME_WIDTH - 144)): Phaser.GameObjects.GameObject[] {
@@ -4641,13 +4645,13 @@ export class GameScene extends Phaser.Scene {
   protected refreshInputHints(): void {
     const pad = gamepad.device === 'pad';
     this.potionCaption?.setText(pad ? '用药 ' + PAD_LABEL.X : '用药');
-    this.pauseKeysText?.setText(pad ? PAD_LABEL.START + ' / ' + PAD_LABEL.B + ' 继续战斗' : IS_DESKTOP ? hotkeyLabel('back') + ' / P 继续战斗' : '战斗已冻结 · 点击「继续战斗」恢复');
+    this.pauseKeysText?.setText(pad ? PAD_LABEL.START + ' / ' + PAD_LABEL.B + ' 继续战斗' : !USE_JOYSTICK ? hotkeyLabel('back') + ' / P 继续战斗' : '战斗已冻结 · 点击「继续战斗」恢复');
     this.hudTexts?.pause?.setText(pad ? PAD_LABEL.START + (IS_DESKTOP ? ' 设置' : ' 暂停') : IS_DESKTOP ? '设置' : '暂停');
     // 有敌营 / 粮草可锁定的战场（子类覆写了 padTargets）多提示 RB
     const lockable = this.padTargets !== GameScene.prototype.padTargets;
-    this.hintText?.setText(pad ? (lockable ? '左摇杆移动 · RB 锁定敌营 / 粮草 · 自动攻击' : '左摇杆移动 · 自动攻击') : IS_DESKTOP ? 'WASD / 方向键移动 · 自动攻击' : '自动攻击 · 拖动摇杆移动');
-    this.legionUI?.setKeyHint(pad ? PAD_LABEL.Y : IS_DESKTOP ? hotkeyLabel('order') : '⇄');
-    for (const [i, v] of (this.cardViews ?? []).entries()) v.hint.setText(pad ? PAD_LABEL.A + ' 选择' : IS_DESKTOP ? '按 ' + hotkeyLabel((['pick1', 'pick2', 'pick3'] as const)[i] ?? 'pick1') + ' 选择' : '点击选择');
+    this.hintText?.setText(pad ? (lockable ? '左摇杆移动 · RB 锁定敌营 / 粮草 · 自动攻击' : '左摇杆移动 · 自动攻击') : !USE_JOYSTICK ? 'WASD / 方向键移动 · 自动攻击' : '自动攻击 · 拖动摇杆移动');
+    this.legionUI?.setKeyHint(pad ? PAD_LABEL.Y : !USE_JOYSTICK ? hotkeyLabel('order') : '⇄');
+    for (const [i, v] of (this.cardViews ?? []).entries()) v.hint.setText(pad ? PAD_LABEL.A + ' 选择' : !USE_JOYSTICK ? '按 ' + hotkeyLabel((['pick1', 'pick2', 'pick3'] as const)[i] ?? 'pick1') + ' 选择' : '点击选择');
   }
 
   /**
@@ -6026,7 +6030,7 @@ export class GameScene extends Phaser.Scene {
       // 有效范围徽记：电脑版卡片左上角、手机版右上角（不占说明区）
       const scope=this.add.text(d?16-w/2:w/2-16,d?16-h/2:14-h/2,'',{fontFamily:HEADING_FONT,fontSize:'12px',color:'#ffffff',resolution:2}).setPadding(8,2).setOrigin(d?0:1,0).setName('upgrade-card-scope-'+i);
       if (!d && isEnglish()) scope.setX(medal.x - w / 2).setOrigin(.5, 0);
-      const hint=this.add.text(d?0:w/2-16,d?h/2-22:h/2-14,d?'按 '+hotkeyLabel((['pick1','pick2','pick3'] as const)[i]??'pick1')+' 选择':'点击选择',warText(11,'#9d8f78')).setOrigin(d?.5:1,1).setAlpha(.85);
+      const hint=this.add.text(d?0:w/2-16,d?h/2-22:h/2-14,!USE_JOYSTICK?'按 '+hotkeyLabel((['pick1','pick2','pick3'] as const)[i]??'pick1')+' 选择':'点击选择',warText(11,'#9d8f78')).setOrigin(d?.5:1,1).setAlpha(.85);
       if(mobileEnglish)hint.setX(medal.x-w/2).setOrigin(.5,1);
       if(d){ // 统一字体：卡名 / 标签 / 提示用标题字，正文用正文字；水墨版换深墨色 + 朱砂标签
         name.setFontFamily(HEADING_FONT).setColor(INK?'#1f1710':GOLD).setStroke(INK?'#efe4c9':STROKE,3);
@@ -6077,7 +6081,7 @@ export class GameScene extends Phaser.Scene {
     // 手机：撤退与返回主菜单并排（各占半宽）；待确认时半宽小牌只写「再点确认」，完整提示写到底下整行（另一块牌复原，底行只说一件事）
     const armPauseChip=(t:Phaser.GameObjects.Text,warn:string):void=>{const o=t===exit?toMenu:exit;o.setData('confirm',false).setText(o===exit?(IS_DESKTOP?'撤退':'返回选将'):'返回主菜单').setColor('#b5c4b2');t.setText('再点确认');this.pauseKeysText?.setData('warn',true).setText(warn).setColor('#e7b68e');};
     if(!d){const half=(pw-120)/2-6;exit.setX(cx-half/2-6);toMenu.setX(cx+half/2+6);}
-    const keys=this.pauseKeysText=this.add.text(cx,top+ph-22,d?'Esc / P 继续战斗':'战斗已冻结 · 点击「继续战斗」恢复',warText(12,'#7f9987')).setOrigin(.5);
+    const keys=this.pauseKeysText=this.add.text(cx,top+ph-22,!USE_JOYSTICK?'Esc / P 继续战斗':'战斗已冻结 · 点击「继续战斗」恢复',warText(12,'#7f9987')).setOrigin(.5);
     // 暂停菜单里的文字入口改为漆金小牌：有底板、悬停 / 按下态，命中区与底板一致
     const pauseSkins=([[this.attributePauseText,pw-120,30],[bagLink,pw-120,32],[buildLink,pw-120,32],[exit,d?pw-120:(pw-120)/2-6,36],[toMenu,d?pw-120:(pw-120)/2-6,36]] as const).map(([t,w,h])=>{
       const skin=lqSkin(this,t,t,()=>({w,h}),{tone:'quiet'});lqHitBox(t,w,h);return skin;}),pauseChips=pauseSkins.map(k=>k.gfx);

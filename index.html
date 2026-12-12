@@ -10,7 +10,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="description" content="三国：乱世千军 — 三国题材手机竖屏 Roguelike 割草游戏" />
+    <meta name="description" content="三国：乱世千军 — 三国题材手机横屏 Roguelike 割草游戏" />
     <title>三国：乱世千军</title>
     <link rel="icon" type="image/png" href="./favicon.png" />
     <style>
@@ -46,10 +46,45 @@
         font: 14px/1.6 system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
         pointer-events: none;
       }
+      #turn-phone:not([hidden]) {
+        position: fixed;
+        inset: 0;
+        z-index: 100100;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: clamp(12px, 3vh, 28px);
+        background: radial-gradient(ellipse at center, #342617dc, #100c08 82%), #17110a;
+        color: #efd9ad;
+        font: 17px/1.5 "IMWarHeading", "STKaiti", serif;
+        text-align: center;
+        padding: 0 24px;
+      }
+      #turn-phone strong { font-size: clamp(21px, 6vw, 29px); font-weight: 500; }
+      #turn-phone svg { width: 86px; color: #d4af70; }
+      #turn-phone span { max-width: 24em; color: #c9b797; font: 14px/1.6 system-ui, sans-serif; }
+      #turn-phone button {
+        min-height: 46px; padding: 8px 24px; border: 1px solid #bd9657;
+        border-radius: 3px; background: #672417; font: inherit; color: #ffe8be;
+      }
+      #turn-phone .dismiss { background: transparent; font-size: 15px; border-color: #a4845055; }
+      #turn-phone:lang(en) [lang="zh"], #turn-phone:lang(zh) [lang="en"] { display: none; }
     </style>
   </head>
   <body>
     <div id="game"></div>
+    <div id="turn-phone" hidden role="dialog" aria-modal="true" aria-labelledby="turn-title">
+      <svg viewBox="0 0 100 94" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="8" y="41" width="84" height="46" rx="8"/>
+        <path d="M82 57v14M20 31C28 5 66 0 82 26M65 24l18 4 2-18"/>
+      </svg>
+      <strong id="turn-title"><b lang="zh">请将手机横过来</b><b lang="en">Turn your phone sideways</b></strong>
+      <span lang="zh">开启屏幕自动旋转，横放手机即可继续。</span>
+      <span lang="en">Enable auto-rotate and turn your phone to continue.</span>
+      <button id="turn-full" hidden><b lang="zh">全屏横玩</b><b lang="en">Play fullscreen</b></button>
+      <button class="dismiss"><b lang="zh">保持当前方向</b><b lang="en">Keep this orientation</b></button>
+    </div>
     <div id="boot-hint">正在进入乱世…</div>
     <script>
       // Localize the first paint even while the game bundle is still downloading.

@@ -2,6 +2,7 @@ import { FORTUNE_BUFFS, FORTUNE, type FortuneBuff } from '../data/fortunes';
 import { mechOpen } from '../data/mechanicUnlocks';
 import { SCHOOLS, type SchoolId } from '../data/schools';
 import type { UpgradeOption } from '../types';
+import { USE_JOYSTICK } from '../config';
 import { hotkeyLabel } from '../data/hotkeys';
 
 /**
@@ -96,7 +97,7 @@ export function make(kind: NewCardKind, h: CardHost, rnd: () => number): Upgrade
   if (kind === 'jinnang') {
     if (h.jinnangHeld() || !mechOpen('jinnang')) return null; // 玩法逐章解锁：锦囊第一章通关（诸葛亮来信）后开放
     const id = pickOf(Object.keys(JINNANG) as JinnangId[], rnd), j = JINNANG[id];
-    return card('jinnang_' + id, '锦囊 · ' + j.name, j.desc + '\n按 ' + hotkeyLabel('reroll') + ' 使用 · 限持 1 个', '锦囊', j.icon, 'once', () => h.giveJinnang(id), () => !h.jinnangHeld());
+    return card('jinnang_' + id, '锦囊 · ' + j.name, j.desc + (USE_JOYSTICK ? '\n点按锦囊使用 · 限持 1 个' : '\n按 ' + hotkeyLabel('reroll') + ' 使用 · 限持 1 个'), '锦囊', j.icon, 'once', () => h.giveJinnang(id), () => !h.jinnangHeld());
   }
   if ((kind==='troops' || kind==='general') && h.escortAvailable?.()===false) return null;
   if (kind === 'troops') { const T = NEW_CARDS.troops; return card('new_troops', '援军', `义军 ${T.n} 人随你冲阵 ${T.ms / 1000} 秒`, '兵源', 'growth_icon_tiger_tally', 'once', () => h.escort(T.n, T.ms),h.escortAvailable); }

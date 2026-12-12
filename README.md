@@ -1,6 +1,6 @@
 # 三国：乱世千军
 
-三国题材、手机竖屏 H5 Roguelike 割草游戏，使用 TypeScript、Phaser 3 和 Vite。
+三国题材、手机横屏 H5 Roguelike 割草游戏，使用 TypeScript、Phaser 3 和 Vite。
 
 ## 当前内容
 
@@ -13,7 +13,9 @@
 
 ## 在线试玩
 
-[立即游玩](https://994650817jim-droid.github.io/infinite-mow/)
+[立即游玩](https://994650817jim-droid.github.io/infinite-mow/) · [手机横屏](https://994650817jim-droid.github.io/infinite-mow/?layout=mobile&lang=zh) · [保留竖屏](https://994650817jim-droid.github.io/infinite-mow/?layout=portrait&lang=zh)
+
+手机默认横屏。打开自动旋转后横放手机，拖动左下角摇杆移动，武将自动攻击。单机战斗转回竖屏时暂停，横放后继续。联机战斗由服务器计时，不随设备旋转暂停。
 
 首次仅开放第一章；正常击败张角后解锁第二章。进度保存在当前浏览器的 localStorage，不跨设备同步。
 

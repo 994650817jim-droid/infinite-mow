@@ -30,7 +30,7 @@ import { CHARACTERS, HOME_ART_HEROES, type RunConfig } from '../data/characters'
 import { CHARACTER_PASSIVES } from '../data/passives';
 import { WEAPON_META,weaponName } from '../data/upgrades';
 import { chapterOneCleared, chapterUnlocked, isChapterTestRun } from '../systems/ChapterProgress';
-import { FONT, TITLE_FONT, HEADING_FONT, GAME_HEIGHT as H, GAME_WIDTH as W, IS_DESKTOP as D, switchLayout } from '../config';
+import { FONT, TITLE_FONT, HEADING_FONT, GAME_HEIGHT as H, GAME_WIDTH as W, IS_DESKTOP as D, USE_JOYSTICK, switchLayout } from '../config';
 import { lqDivider, lqFloat, lqHitBox, lqPanel, lqSkin } from '../ui/LacquerKit';
 import { buildSettingsPanel, type SettingSpec } from '../ui/SettingsPanel';
 import {isEnglish,switchLanguage} from '../i18n/language';
@@ -426,7 +426,7 @@ export class MenuScene extends Phaser.Scene {
     const replay=this.add.text(0,0,'重看开场',{fontFamily:HEADING_FONT,fontSize:'14px',color:'#e8d3a6',resolution:2}).setInteractive({useHandCursor:true}).setName('settings-opening-replay');
     replay.on('pointerdown',()=>{modal.destroy();this.scene.start('OpeningScene',{next:'MenuScene'});});
     let bx=x0+24;const place=(t:Phaser.GameObjects.Text,w:number,tone:'gold'|'quiet')=>{btn(t,bx+w/2,w,tone);bx+=w+(isEnglish()?6:10);};
-    place(replay,isEnglish()?126:92,'quiet');place(tutorialReplayLink(this,0,0),isEnglish()?138:160,'quiet');place(hotkeySettingsLink(this,0,0,600),isEnglish()?115:96,'quiet');
+    place(replay,isEnglish()?126:92,'quiet');place(tutorialReplayLink(this,0,0),isEnglish()?138:160,'quiet');if(!USE_JOYSTICK)place(hotkeySettingsLink(this,0,0,600),isEnglish()?115:96,'quiet');
     if(desk&&app){const quit=this.add.text(0,0,'退出游戏',{fontFamily:HEADING_FONT,fontSize:'14px',color:'#e8d3a6',resolution:2}).setInteractive({useHandCursor:true}).setName('settings-quit');
       quit.on('pointerdown',()=>{if(quit.getData('confirm'))app.quit();else quit.setData('confirm',true).setText('再点退出');});place(quit,90,'quiet');}
     const close=this.add.text(0,0,'返回',{fontFamily:HEADING_FONT,fontSize:'16px',color:'#e8d3a6',resolution:2}).setInteractive({useHandCursor:true}).setName('settings-close').setData('padDefault',true).on('pointerdown',()=>modal.destroy());
@@ -507,7 +507,7 @@ export class MenuScene extends Phaser.Scene {
      t.on('pointerover',()=>t.setColor('#fff3d4')).on('pointerout',()=>t.setColor('#e8c98a')).on('pointerdown',()=>{modal.destroy();this.scene.start('OpeningScene',{next:'MenuScene'});});modal.add(t);}
     // 死亡特效（2026-11-18）：开 / 关，与战斗内设置共用 im_death_fx，缺省开
     {const at=desk?9:web?10:6,list:DeathFxSetting[]=['on','off'];row(at,'死亡特效',()=>DEATHFX_LABEL[deathFxSetting()],dir=>setDeathFx(cycle(list,deathFxSetting(),dir)),['‹','›']).setName('settings-death-fx');}
-    if(D||desk)modal.add(hotkeySettingsLink(this,W/2-(desk?560:520)/2+24,desk?rowY(11)+6:rowY(11)+2,600).setOrigin(0,.5)); // 快捷键页（与战斗内设置共用，ui/HotkeySettingsUI；放在左下，不碰右上的「重看新手引导」）
+    if(!USE_JOYSTICK)modal.add(hotkeySettingsLink(this,W/2-(desk?560:520)/2+24,desk?rowY(11)+6:rowY(11)+2,600).setOrigin(0,.5)); // 快捷键页（与战斗内设置共用，ui/HotkeySettingsUI；放在左下，不碰右上的「重看新手引导」）
     const close=label(W/2,desk?rowY(11)+6:web?rowY(11)+2:H/2+310,'返回',20).setFontFamily(HEADING_FONT).setInteractive({useHandCursor:true}).setName('settings-close').setData('padDefault',true).on('pointerdown',()=>modal.destroy());
     const cs=(web?inkSkin(this,close,()=>({w:200,h:42}),{primary:true}):null)??lqSkin(this,close,close,()=>({w:200,h:desk?44:52}),{tone:'cinnabar'});lqHitBox(close,200,desk?44:52);
     modal.add([cs.gfx,close]);

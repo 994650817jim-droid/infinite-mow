@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { DEPTH, GAME_HEIGHT, GAME_WIDTH } from '../config';
+import { DEPTH, GAME_HEIGHT, GAME_WIDTH, USE_JOYSTICK } from '../config';
 import { LQ, lqDiamond } from './LacquerKit';
 import { warText } from './WarStyle';
 import { hotkeyLabel } from '../data/hotkeys';
@@ -243,7 +243,7 @@ export class BattleMap {
     this.icon.on('pointerover', () => { if (this.state === 'closed') this.icon?.setScale(k * 1.06); });
     this.icon.on('pointerout', () => { if (this.state === 'closed') this.icon?.setScale(k); });
     this.icon.on('pointerdown', () => this.toggleBig());
-    this.iconHint = s.add.text(S.x, S.y + tex.height * k / 2 + 1, '舆图 · ' + hotkeyLabel('map'), warText(11, '#e8d6a8')).setOrigin(.5, 0).setStroke('#1a0e08', 3).setScrollFactor(0).setDepth(DEPTH.hud + 2).setName('battle-map-scroll-hint').setVisible(this.vis);
+    this.iconHint = s.add.text(S.x, S.y + tex.height * k / 2 + 1, USE_JOYSTICK ? '舆图' : '舆图 · ' + hotkeyLabel('map'), warText(11, '#e8d6a8')).setOrigin(.5, 0).setStroke('#1a0e08', 3).setScrollFactor(0).setDepth(DEPTH.hud + 2).setName('battle-map-scroll-hint').setVisible(this.vis);
   }
   /** 展开的卷轴（第一次打开时建）：画心纸面中心 = 地图中心；左右轴竖着，按 t 往两边拉开。 */
   private makeOpen(): void {
@@ -261,7 +261,7 @@ export class BattleMap {
     const top = cy - T.h * sy / 2;
     const title = s.add.text(cx, top + (T.paperTop - 23) * sy, '战 场 舆 图', warText(17, LQ.title)).setOrigin(.5).setStroke('#1a0e08', 4).setScrollFactor(0).setDepth(d + 2);
     // 用户：提示原来「点卷轴 / M / Esc 卷起舆图」太长、被画轴截断 → 缩短（点卷轴本身也能卷起）
-    const hint = s.add.text(cx, top + (T.paperBot + 23) * sy, hotkeyLabel('map') + ' / Esc 卷起', warText(11, '#f3e6c4')).setOrigin(.5).setStroke('#1a0e08', 3).setScrollFactor(0).setDepth(d + 2);
+    const hint = s.add.text(cx, top + (T.paperBot + 23) * sy, USE_JOYSTICK ? '点按收起舆图' : hotkeyLabel('map') + ' / Esc 卷起', warText(11, '#f3e6c4')).setOrigin(.5).setStroke('#1a0e08', 3).setScrollFactor(0).setDepth(d + 2);
     this.open3 = { left, mid, right, dim, title, hint };
     this.big = new MapView(s, (GAME_WIDTH - B.w) / 2, (GAME_HEIGHT - B.h) / 2 + 6, B.w, B.h, B.range, true, true, this.h.title?.() ?? '');
     this.big.root.setDepth(d + 1);

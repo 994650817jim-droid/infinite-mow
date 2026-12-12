@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import {leaveRoomForArrowPin} from './ArrowPinClearance';
-import { DEPTH, FONT, IS_DESKTOP, GAME_HEIGHT } from '../config';
+import { DEPTH, FONT, IS_DESKTOP, TOUCH_LANDSCAPE, GAME_HEIGHT } from '../config';
 import {STAR_COMBOS,type StarOuterView} from '../data/starOuter';
 import { STAR_FEEDBACK, STAR_HUD, STAR_ICON_FILE, starIconKey, starIconUrl } from '../data/starFx';
 
@@ -66,7 +66,8 @@ export class StarBuffHud {
     rows.forEach((r,i)=>{const by=y+(i+1)*line-4;this.runtimeBars.fillStyle(0x463c2b,.65).fillRect(0,by,156,2).fillStyle(r.ready?0xcfe7ce:0xc1a364,.9).fillRect(0,by,156*Math.min(1,Math.max(0,r.progress)),2);});
     this.height=y+this.runtimeText.height+8;
     // If the existing buff column is full, use its right side rather than covering it.
-    if(this.root.y+this.height>GAME_HEIGHT-(IS_DESKTOP?100:340))this.root.setPosition(118,besideY);
+    if (TOUCH_LANDSCAPE && this.root.y + this.height > 340) this.root.setPosition(240,besideY);
+    else if(this.root.y+this.height>GAME_HEIGHT-(IS_DESKTOP?100:340))this.root.setPosition(118,besideY);
     this.root.bringToTop(this.tip);
   }
   private renderTip(): void {
@@ -86,6 +87,7 @@ export class StarBuffHud {
     const sorted = [...entries].sort((a, b) => (b.priority??0)-(a.priority??0)||Number(!(a.id in STAR_FEEDBACK)) - Number(!(b.id in STAR_FEEDBACK)));
     const over = sorted.length > max, show = sorted.slice(0, over ? max - 1 : max), rest = over ? sorted.slice(max - 1) : [];
     this.root.setVisible(true).setPosition(22,y); this.height = 16 + Math.ceil((show.length + (over ? 1 : 0)) / H.perRow) * (H.size + H.gap) + 4;
+    if (TOUCH_LANDSCAPE && y + this.height > 340) this.root.setPosition(240, 180);
     let loading = false;
     for (let i = 0; i < this.slots.length; i++) {
       const s = this.slots[i], e: StarBuffEntry | undefined = show[i] ?? (over && i === max - 1 ? { id: 'more', name: '其余 ' + rest.length + ' 颗星', desc: '', kind: '', active: null } : undefined);

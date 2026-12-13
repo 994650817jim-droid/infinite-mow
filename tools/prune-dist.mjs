@@ -12,6 +12,9 @@ import { fileURLToPath } from 'node:url';
 
 const MiB = n => (n / 1048576).toFixed(1);
 const NON_RUNTIME_FILES = [
+  // 水墨 V5 自带声音和转场。保留旧版源素材供编辑，但不再随游戏分发。
+  ...[1, 2, 3, 4].map(n => `assets/epic-home/opening/seg${n}.mp4`),
+  'assets/epic-home/opening/ink_bloom.png', 'assets/audio/opening_theme.ogg', 'assets/audio/opening_theme.mp3',
   // 已被 *-mobile.png 替代，代码不再加载
   'assets/processed/overhaul/bronze-panel-v1.webp', 'assets/processed/overhaul/hulao-ground-v1.webp', 'assets/processed/overhaul/battlefield-props-v1.webp',
   'assets/processed/overhaul/huangjin-ground-v1.webp', 'assets/processed/overhaul/combat-fx-v2.webp', 'assets/processed/hulao/gate.png',
